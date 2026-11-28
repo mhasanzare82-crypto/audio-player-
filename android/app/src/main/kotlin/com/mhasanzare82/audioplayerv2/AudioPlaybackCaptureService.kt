@@ -41,6 +41,10 @@ class AudioPlaybackCaptureService : Service() {
         @Volatile
         private var activeService: AudioPlaybackCaptureService? = null
 
+        @Volatile
+        var lastErrorMessage: String? = null
+            private set
+
         fun stopAndGetSavedUri(): String? = activeService?.finishRecording()
     }
 
@@ -64,8 +68,10 @@ class AudioPlaybackCaptureService : Service() {
             return START_NOT_STICKY
         }
         try {
+            lastErrorMessage = null
             startRecording(intent)
         } catch (error: Exception) {
+            lastErrorMessage = error.message ?: "راه‌اندازی ضبط صدای خروجی ناموفق بود."
             isRecording.set(false)
             audioRecord?.release()
             audioRecord = null
@@ -183,7 +189,8 @@ class AudioPlaybackCaptureService : Service() {
                 savedUri = publishWaveFile(source)
             }
             source?.delete()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            lastErrorMessage = error.message ?: "ذخیرهٔ فایل ضبط‌شده ناموفق بود."
             savedUri = null
         } finally {
             activeService = null
