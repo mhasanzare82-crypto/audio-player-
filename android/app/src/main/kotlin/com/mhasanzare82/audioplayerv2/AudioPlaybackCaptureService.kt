@@ -22,7 +22,6 @@ import android.os.Process
 import android.provider.MediaStore
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
