@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:file_picker/file_picker.dart';
@@ -971,9 +970,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
       final now = DateTime.now();
       String two(int value) => value.toString().padLeft(2, '0');
-      final title = 'ضبط_' + now.year.toString() + two(now.month) +
-          two(now.day) + '_' + two(now.hour) + two(now.minute) +
-          two(now.second);
+      final title = 'ضبط_${now.year}${two(now.month)}${two(now.day)}_'
+          '${two(now.hour)}${two(now.minute)}${two(now.second)}';
       final recording = AudioTrack(path: savedUri, title: title);
       _tracks.add(recording);
       if (mounted) setState(() {});
