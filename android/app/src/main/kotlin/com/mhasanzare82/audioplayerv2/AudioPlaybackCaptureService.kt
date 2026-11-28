@@ -113,7 +113,7 @@ class AudioPlaybackCaptureService : Service() {
         projection = mediaProjection
         mediaProjection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
-                finishRecording()
+                Thread { finishRecording() }.start()
             }
         }, Handler(Looper.getMainLooper()))
 
