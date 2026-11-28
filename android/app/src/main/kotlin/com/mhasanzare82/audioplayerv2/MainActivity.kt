@@ -57,11 +57,23 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "startRecording" -> requestAudioRecording(result)
                 "stopRecording" -> {
-                    try {
-                        result.success(AudioPlaybackCaptureService.stopAndGetSavedUri())
-                    } catch (error: Exception) {
-                        result.error("RECORDING_STOP_FAILED", error.message, null)
-                    }
+                    Thread {
+                        try {
+                            val savedUri = AudioPlaybackCaptureService.stopAndGetSavedUri()
+                            val recordingError = AudioPlaybackCaptureService.lastErrorMessage
+                            runOnUiThread {
+                                if (savedUri == null && recordingError != null) {
+                                    result.error("RECORDING_STOP_FAILED", recordingError, null)
+                                } else {
+                                    result.success(savedUri)
+                                }
+                            }
+                        } catch (error: Exception) {
+                            runOnUiThread {
+                                result.error("RECORDING_STOP_FAILED", error.message, null)
+                            }
+                        }
+                    }.start()
                 }
                 else -> result.notImplemented()
             }
