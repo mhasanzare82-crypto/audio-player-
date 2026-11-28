@@ -2103,7 +2103,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             Expanded(
               child: TabBar(
                 controller: _tabController,
-                isScrollable: true,
+                isScrollable: false,
                 labelStyle: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -2115,7 +2115,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   height: 1.0,
                 ),
                 labelPadding: EdgeInsets.zero,
-                indicatorSize: TabBarIndicatorSize.label,
+                indicatorSize: TabBarIndicatorSize.tab,
                 tabs: const [
                   Tab(
                     height: 68,
