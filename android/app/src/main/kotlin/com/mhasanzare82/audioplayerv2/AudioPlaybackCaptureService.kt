@@ -77,6 +77,9 @@ class AudioPlaybackCaptureService : Service() {
             audioRecord = null
             projection?.stop()
             projection = null
+            pcmFile?.delete()
+            pcmFile = null
+            activeService = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         }
@@ -158,8 +161,8 @@ class AudioPlaybackCaptureService : Service() {
                         if (count > 0) output.write(buffer, 0, count)
                     }
                 }
-            } catch (_: Exception) {
-                isRecording.set(false)
+            } catch (error: Exception) {
+                lastErrorMessage = error.message ?: "خواندن صدای خروجی ناموفق بود."
             }
         }.apply {
             name = "AudioPlaybackCapture"
