@@ -945,6 +945,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
 
     _recordingRequestInProgress = true;
+    if (mounted) setState(() {});
     try {
       if (!_isRecording) {
         final started = await _audioRecordingChannel.invokeMethod<bool>(
@@ -975,6 +976,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           two(now.second);
       final recording = AudioTrack(path: savedUri, title: title);
       _tracks.add(recording);
+      if (mounted) setState(() {});
       await _persistTracks();
       if (mounted) {
         setState(() => _isRecording = false);
@@ -988,6 +990,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _showMessage('ذخیرهٔ فایل ضبط‌شده ناموفق بود: $error');
     } finally {
       _recordingRequestInProgress = false;
+      if (mounted) setState(() {});
     }
   }
 
