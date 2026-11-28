@@ -1744,7 +1744,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final probe = AudioPlayer();
     try {
       await probe.setFilePath(path);
-      return probe.duration;
+      final loadedDuration = probe.duration;
+      if (loadedDuration != null && loadedDuration > Duration.zero) {
+        return loadedDuration;
+      }
+      return await probe.durationStream
+          .firstWhere((duration) =>
+              duration != null && duration > Duration.zero)
+          .timeout(const Duration(seconds: 8), onTimeout: () => null);
     } catch (_) {
       return null;
     } finally {
@@ -2986,32 +2993,46 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
-                title: Row(
-                  children: [
-                    Expanded(
-                      child: _MarqueeText(
-                        text: track.title,
-                        style: const TextStyle(fontSize: 14),
-                        gap: 28,
+                title: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 66,
+                        child: FutureBuilder<Duration?>(
+                          future: _libraryTrackDuration(track.path),
+                          builder: (context, snapshot) {
+                            final duration = snapshot.data;
+                            return Text(
+                              duration == null
+                                  ? (snapshot.connectionState == ConnectionState.waiting
+                                      ? '--:--'
+                                      : '--:--')
+                                  : _formatDuration(duration),
+                              textAlign: TextAlign.left,
+                              textDirection: TextDirection.ltr,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: colors.onSurfaceVariant,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FutureBuilder<Duration?>(
-                      future: _libraryTrackDuration(track.path),
-                      builder: (context, snapshot) {
-                        final duration = snapshot.data;
-                        return Text(
-                          duration == null ? '--:--' : _formatDuration(duration),
-                          textDirection: TextDirection.ltr,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: colors.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Directionality(
+                          textDirection: TextDirection.rtl,
+                          child: _MarqueeText(
+                            text: track.title,
+                            style: const TextStyle(fontSize: 14),
+                            gap: 28,
                           ),
-                        );
-                      },
-                    ),
-                  ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 onTap: () => _playTrack(trackIndex),
                 trailing: Row(
