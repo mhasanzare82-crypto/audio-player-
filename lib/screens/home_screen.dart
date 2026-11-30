@@ -1853,7 +1853,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (_randomJumpInProgress || _tracks.isEmpty) return;
     _randomJumpInProgress = true;
     try {
-      final wasPlaying = _player.playing;
+      final wasPlayingAtStart = _player.playing;
       if (_player.sequence.length != _tracks.length) {
         await _replacePlaylist(autoplay: false);
       }
@@ -1863,14 +1863,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
 
       final random = Random();
+      final currentIndexAtStart = _player.currentIndex ?? _currentIndex;
       final candidates = List<int>.generate(_tracks.length, (index) => index)
-        ..remove(_currentIndex)
+        ..remove(currentIndexAtStart)
         ..shuffle(random);
 
       int? selectedIndex;
       Duration? selectedDuration;
       for (final index in candidates) {
         final duration = await _libraryTrackDuration(_tracks[index].path);
+        final currentIndexNow = _player.currentIndex ?? _currentIndex;
+        if (_tracks.length > 1 && index == currentIndexNow) continue;
         if (duration != null && duration.inMilliseconds > 0) {
           selectedIndex = index;
           selectedDuration = duration;
@@ -1879,13 +1882,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
 
       // If no other track has valid metadata, allow the current track as a fallback.
-      if (selectedIndex == null &&
-          _currentIndex >= 0 &&
-          _currentIndex < _tracks.length) {
-        final duration = await _libraryTrackDuration(_tracks[_currentIndex].path);
-        if (duration != null && duration.inMilliseconds > 0) {
-          selectedIndex = _currentIndex;
-          selectedDuration = duration;
+      if (selectedIndex == null) {
+        final fallbackIndex = _player.currentIndex ?? _currentIndex;
+        if (fallbackIndex >= 0 && fallbackIndex < _tracks.length) {
+          final duration = await _libraryTrackDuration(_tracks[fallbackIndex].path);
+          if (duration != null && duration.inMilliseconds > 0) {
+            selectedIndex = fallbackIndex;
+            selectedDuration = duration;
+          }
         }
       }
 
@@ -1903,8 +1907,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
       // seek(index:) addresses the original sequence index. Shuffle changes
       // playback order, not the index used to address an item in sequence.
+      final shouldResumePlayback = wasPlayingAtStart &&
+          (_player.playing ||
+              _player.processingState == ProcessingState.completed);
       await _player.seek(randomPosition, index: selectedIndex);
-      if (wasPlaying) {
+      if (shouldResumePlayback) {
         await _player.play();
         await _syncCrossfadePlayback();
       }
