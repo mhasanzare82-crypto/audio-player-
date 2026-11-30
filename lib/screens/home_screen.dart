@@ -1833,12 +1833,85 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<Duration?> _loadLibraryTrackDuration(String path) async {
     final probe = AudioPlayer();
     try {
-      await probe.setFilePath(path);
+      final uri = Uri.parse(path);
+      if (uri.scheme == 'content') {
+        await probe.setAudioSources([AudioSource.uri(uri)]);
+      } else {
+        await probe.setFilePath(path);
+      }
       return probe.duration;
     } catch (_) {
       return null;
     } finally {
       await probe.dispose();
+    }
+  }
+
+  bool _randomJumpInProgress = false;
+
+  Future<void> _randomJump() async {
+    if (_randomJumpInProgress || _tracks.isEmpty) return;
+    _randomJumpInProgress = true;
+    try {
+      final wasPlaying = _player.playing;
+      if (_player.sequence.length != _tracks.length) {
+        await _replacePlaylist(autoplay: false);
+      }
+      if (_player.sequence.length != _tracks.length || _tracks.isEmpty) {
+        _showMessage('فهرست پخش آماده نیست؛ دوباره تلاش کن.');
+        return;
+      }
+
+      final random = Random();
+      final candidates = List<int>.generate(_tracks.length, (index) => index)
+        ..remove(_currentIndex)
+        ..shuffle(random);
+
+      int? selectedIndex;
+      Duration? selectedDuration;
+      for (final index in candidates) {
+        final duration = await _libraryTrackDuration(_tracks[index].path);
+        if (duration != null && duration.inMilliseconds > 0) {
+          selectedIndex = index;
+          selectedDuration = duration;
+          break;
+        }
+      }
+
+      // If no other track has valid metadata, allow the current track as a fallback.
+      if (selectedIndex == null &&
+          _currentIndex >= 0 &&
+          _currentIndex < _tracks.length) {
+        final duration = await _libraryTrackDuration(_tracks[_currentIndex].path);
+        if (duration != null && duration.inMilliseconds > 0) {
+          selectedIndex = _currentIndex;
+          selectedDuration = duration;
+        }
+      }
+
+      if (selectedIndex == null || selectedDuration == null) {
+        _showMessage('مدت‌زمان معتبر برای هیچ‌یک از فایل‌های کتابخانه پیدا نشد.');
+        return;
+      }
+
+      final durationMs = selectedDuration.inMilliseconds;
+      final latestStartMs =
+          durationMs > 1000 ? durationMs - 1000 : durationMs - 1;
+      final randomPosition = Duration(
+        milliseconds: random.nextInt(latestStartMs + 1),
+      );
+
+      // seek(index:) addresses the original sequence index. Shuffle changes
+      // playback order, not the index used to address an item in sequence.
+      await _player.seek(randomPosition, index: selectedIndex);
+      if (wasPlaying) {
+        await _player.play();
+        await _syncCrossfadePlayback();
+      }
+    } catch (error) {
+      _showMessage('پرش تصادفی انجام نشد: $error');
+    } finally {
+      _randomJumpInProgress = false;
     }
   }
 
@@ -3582,6 +3655,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     onPressed: track == null ? null : _toggleShuffle,
                     color: _shuffle ? colors.primary : colors.onSurfaceVariant,
                     icon: const Icon(Icons.shuffle, size: 27),
+                  ),
+                  IconButton(
+                    tooltip: 'پرش تصادفی فایل و زمان',
+                    onPressed: track == null || _randomJumpInProgress
+                        ? null
+                        : _randomJump,
+                    icon: const Icon(Icons.casino_outlined, size: 27),
                   ),
                   IconButton(
                     tooltip: '۱۵ ثانیه عقب',
