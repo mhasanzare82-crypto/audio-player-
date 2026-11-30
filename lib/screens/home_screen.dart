@@ -348,6 +348,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (_tracks.isNotEmpty) {
         await _replacePlaylist(autoplay: false);
       }
+    } catch (error) {
+      debugPrint('Library restore failed: $error');
+    }
+  }
 
   Future<void> _persistTracks() => _store.saveTracks(_tracks);
 
