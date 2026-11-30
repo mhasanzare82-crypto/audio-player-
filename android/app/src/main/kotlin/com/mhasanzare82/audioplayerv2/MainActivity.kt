@@ -402,7 +402,7 @@ class MainActivity : FlutterActivity() {
 
         if (destination.exists() && destination.length() > 0L) {
             val localPath = destination.absolutePath
-            found[localPath] = mapOf("uri" to localPath, "name" to name)
+            found[localPath] = mapOf("uri" to localPath, "name" to name, "sourceUri" to sourceUri)
         }
     }
 }
