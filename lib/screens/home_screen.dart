@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:audio_session/audio_session.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +21,7 @@ import '../services/library_store.dart';
 import '../services/folder_library_service.dart';
 import '../services/scheduled_playback_service.dart';
 import 'volume_automation_screen.dart';
+import 'radio_screen.dart';
 import '../services/mixer_notification_service.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -41,6 +43,11 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+  static const MethodChannel _audioRecordingChannel = MethodChannel(
+    'com.mhasanzare82.audioplayer/audio_recording',
+  );
+  bool _isRecording = false;
+  bool _recordingRequestInProgress = false;
   // Android audio focus is intentionally not requested so this player can
   // mix with audio from other apps. iOS keeps normal session activation.
   final AudioPlayer _player = AudioPlayer(
@@ -115,7 +122,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, initialIndex: 3, vsync: this);
+    _tabController = TabController(length: 6, initialIndex: 3, vsync: this);
     _smartTopicMarqueeController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 10),
@@ -1019,6 +1026,61 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       await _replacePlaylist(autoplay: false);
     }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleAudioRecording() async {
+    if (!Platform.isAndroid) {
+      _showMessage('ضبط صدای خروجی در حال حاضر فقط روی اندروید پشتیبانی می‌شود.');
+      return;
+    }
+    if (_recordingRequestInProgress) return;
+    if (_currentTrack == null) {
+      _showMessage('ابتدا یک فایل صوتی را در پلیر اصلی پخش یا انتخاب کن.');
+      return;
+    }
+
+    _recordingRequestInProgress = true;
+    if (mounted) setState(() {});
+    try {
+      if (!_isRecording) {
+        final started = await _audioRecordingChannel.invokeMethod<bool>('startRecording');
+        if (started != true) {
+          _showMessage('درخواست ضبط لغو شد یا مجوز ضبط صادر نشد.');
+          return;
+        }
+        if (mounted) setState(() => _isRecording = true);
+        _showMessage('ضبط صدای پلیر شروع شد.');
+        return;
+      }
+
+      final savedUri = await _audioRecordingChannel.invokeMethod<String>('stopRecording');
+      if (savedUri == null || savedUri.isEmpty) {
+        if (mounted) setState(() => _isRecording = false);
+        _showMessage('فایل ضبط‌شده ذخیره نشد. دوباره تلاش کن.');
+        return;
+      }
+
+      final now = DateTime.now();
+      String two(int value) => value.toString().padLeft(2, '0');
+      final title = 'ضبط_${now.year}${two(now.month)}${two(now.day)}_'
+          '${two(now.hour)}${two(now.minute)}${two(now.second)}';
+      _tracks.add(AudioTrack(path: savedUri, title: title));
+      if (mounted) setState(() {});
+      await _persistTracks();
+      if (mounted) {
+        setState(() => _isRecording = false);
+        _showMessage('ضبط ذخیره شد و به کتابخانه اضافه شد؛ در پوشهٔ Music/ضبط‌ها هم قرار دارد.');
+      }
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _isRecording = false);
+      _showMessage(error.message ?? 'عملیات ضبط صدا ناموفق بود.');
+    } catch (error) {
+      if (mounted) setState(() => _isRecording = false);
+      _showMessage('ذخیرهٔ فایل ضبط‌شده ناموفق بود: $error');
+    } finally {
+      _recordingRequestInProgress = false;
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _addBookmark() async {
@@ -2123,6 +2185,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       _buildPlaylistsTab(colors),
                       _buildLibraryTab(colors),
                       _buildSmartTab(colors),
+                      const RadioScreen(),
                     ],
                   ),
                 ),
@@ -2339,6 +2402,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       child: Center(child: Icon(Icons.psychology_rounded, size: 26)),
                     ),
                     text: 'بخش هوشمند',
+                  ),
+                  Tab(
+                    height: 68,
+                    iconMargin: EdgeInsets.only(bottom: 3),
+                    icon: SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Center(child: Icon(Icons.radio_rounded, size: 26)),
+                    ),
+                    text: 'رادیو',
                   ),
                 ],
               ),
@@ -3373,6 +3446,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         tooltip: 'ثبت نشانک در زمان فعلی',
                         onPressed: track == null ? null : _addBookmark,
                         icon: const Icon(Icons.bookmark_add_outlined),
+                      ),
+                      IconButton(
+                        tooltip: _isRecording ? 'توقف ضبط و ذخیره فایل' : 'ضبط صدای پلیر',
+                        onPressed: track == null || _recordingRequestInProgress
+                            ? null
+                            : _toggleAudioRecording,
+                        color: _isRecording ? colors.error : null,
+                        icon: Icon(_isRecording
+                            ? Icons.stop_circle_rounded
+                            : Icons.fiber_manual_record_rounded),
                       ),
                       Listener(
                         behavior: HitTestBehavior.opaque,
