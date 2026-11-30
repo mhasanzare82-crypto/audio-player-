@@ -11,6 +11,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
@@ -23,6 +24,9 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val channelName = "com.mhasanzare82.audioplayer/folder_library"
     private val requestFolder = 4107
+    private val requestProjection = 4108
+    private val audioRecordPermissionRequest = 7404
+    private var pendingRecordingResult: MethodChannel.Result? = null
     private var pendingFolderResult: MethodChannel.Result? = null
     private var scheduleChannel: MethodChannel? = null
     private var mixerChannel: MethodChannel? = null
@@ -48,6 +52,34 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.mhasanzare82.audioplayer/mixer_notification"
         )
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.mhasanzare82.audioplayer/audio_recording"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startRecording" -> requestAudioRecording(result)
+                "stopRecording" -> {
+                    Thread {
+                        try {
+                            val savedUri = AudioPlaybackCaptureService.stopAndGetSavedUri()
+                            val recordingError = AudioPlaybackCaptureService.lastErrorMessage
+                            runOnUiThread {
+                                if (savedUri == null && recordingError != null) {
+                                    result.error("RECORDING_STOP_FAILED", recordingError, null)
+                                } else {
+                                    result.success(savedUri)
+                                }
+                            }
+                        } catch (error: Exception) {
+                            runOnUiThread {
+                                result.error("RECORDING_STOP_FAILED", error.message, null)
+                            }
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
         mixerChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "ready" -> {
@@ -220,6 +252,19 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == audioRecordPermissionRequest) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                launchProjectionConsent()
+            } else {
+                pendingRecordingResult?.error(
+                    "RECORD_AUDIO_DENIED",
+                    "مجوز لازم برای ضبط صدای خروجی داده نشد.",
+                    null
+                )
+                pendingRecordingResult = null
+            }
+            return
+        }
         if (requestCode == notificationPermissionRequest &&
             grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         ) {
@@ -233,6 +278,40 @@ class MainActivity : FlutterActivity() {
             stopReceiverRegistered = false
         }
         super.onDestroy()
+    }
+
+    private fun requestAudioRecording(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.error(
+                "UNSUPPORTED_ANDROID_VERSION",
+                "ضبط صدای خروجی به Android 10 یا بالاتر نیاز دارد.",
+                null
+            )
+            return
+        }
+        if (pendingRecordingResult != null) {
+            result.error("RECORDING_REQUEST_PENDING", "درخواست ضبط قبلی هنوز باز است.", null)
+            return
+        }
+        pendingRecordingResult = result
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                audioRecordPermissionRequest
+            )
+        } else {
+            launchProjectionConsent()
+        }
+    }
+
+    private fun launchProjectionConsent() {
+        try {
+            val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            startActivityForResult(manager.createScreenCaptureIntent(), requestProjection)
+        } catch (error: Exception) {
+            pendingRecordingResult?.error("PROJECTION_REQUEST_FAILED", error.message, null)
+            pendingRecordingResult = null
+        }
     }
 
     private fun pickFolder(result: MethodChannel.Result) {
@@ -258,6 +337,31 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Android API; required for FlutterActivity result forwarding")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestProjection) {
+            val callback = pendingRecordingResult
+            pendingRecordingResult = null
+            if (callback == null) return
+            if (resultCode != RESULT_OK || data == null) {
+                callback.success(false)
+                return
+            }
+            try {
+                val serviceIntent = Intent(this, AudioPlaybackCaptureService::class.java).apply {
+                    action = AudioPlaybackCaptureService.ACTION_START
+                    putExtra(AudioPlaybackCaptureService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(AudioPlaybackCaptureService.EXTRA_RESULT_DATA, data)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
+                callback.success(true)
+            } catch (error: Exception) {
+                callback.error("RECORDING_START_FAILED", error.message, null)
+            }
+            return
+        }
         if (requestCode != requestFolder) return
 
         val callback = pendingFolderResult
