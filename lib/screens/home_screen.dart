@@ -305,7 +305,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     .toList(),
               ))
           .toList();
-      if (!restoredPlaylists.any((item) => item.id == _favoritesPlaylistId)) {
+      final hadFavoritesPlaylist =
+          restoredPlaylists.any((item) => item.id == _favoritesPlaylistId);
+      if (!hadFavoritesPlaylist) {
         restoredPlaylists.add(const AudioPlaylist(
           id: _favoritesPlaylistId,
           name: _favoritesPlaylistName,
@@ -317,7 +319,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           pathRemap[entry.key] ?? entry.key: entry.value,
       };
 
-      if (pathRemap.isNotEmpty || restoredTracks.length != saved.length) {
+      if (pathRemap.isNotEmpty ||
+          restoredTracks.length != saved.length ||
+          !hadFavoritesPlaylist) {
         await _store.saveTracks(restoredTracks);
         await _store.saveBookmarks(restoredBookmarks);
         await _store.savePlaylists(restoredPlaylists);
@@ -925,7 +929,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return;
     }
     try {
-      final renamed = await _folderService.renameItem(track.path, newTitle);
+      final isImportedLibraryCopy = track.path.contains('/library_tracks/');
+      final renamed = isImportedLibraryCopy
+          ? {
+              'path': track.path,
+              'name': '$newTitle.${track.path.split('.').last}',
+            }
+          : await _folderService.renameItem(track.path, newTitle);
       final newPath = renamed['path'];
       if (newPath == null || newPath.isEmpty) {
         throw StateError('مسیر جدید فایل از سیستم دریافت نشد.');
