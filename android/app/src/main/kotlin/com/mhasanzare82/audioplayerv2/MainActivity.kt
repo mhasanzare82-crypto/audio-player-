@@ -381,7 +381,7 @@ class MainActivity : FlutterActivity() {
         val sourceUri = document.uri.toString()
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(sourceUri.toByteArray(Charsets.UTF_8))
-            .joinToString("") { byte -> "%02x".format(byte) }
+            .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
         val destination = File(libraryDirectory, "$digest.$extension")
         if (!destination.exists() || destination.length() == 0L) {
             val temporary = File(libraryDirectory, "$digest.$extension.tmp")
