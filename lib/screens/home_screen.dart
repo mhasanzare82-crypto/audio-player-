@@ -2353,19 +2353,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ],
         ),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'مورد قبلی هوشمند',
-              onPressed: !_smartQueueReady ||
-                      (_smartPlayer.currentIndex ?? 0) <= 0
-                  ? null
-                  : () => _skipSmartItem(next: false),
-              icon: const Icon(Icons.skip_previous_rounded),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: FilledButton.icon(
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'مورد قبلی هوشمند',
+                onPressed: !_smartQueueReady ||
+                        (_smartPlayer.currentIndex ?? 0) <= 0
+                    ? null
+                    : () => _skipSmartItem(next: false),
+                icon: const Icon(Icons.skip_previous_rounded),
+              ),
+              const SizedBox(width: 4),
+              FilledButton.icon(
                 onPressed: topics.isEmpty ? null : _toggleSmartPlayback,
                 icon: StreamBuilder<bool>(
                   stream: _smartPlayer.playingStream,
@@ -2380,66 +2382,64 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   stream: _smartPlayer.playingStream,
                   initialData: _smartPlayer.playing,
                   builder: (context, snapshot) => Text(
-                    snapshot.data == true ? 'مکث' : 'شروع پخش هوشمند',
+                    snapshot.data == true ? 'مکث' : 'پخش هوشمند',
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            IconButton.filledTonal(
-              tooltip: 'توقف پخش هوشمند',
-              onPressed: _stopSmartPlayback,
-              icon: const Icon(Icons.stop_rounded),
-            ),
-            IconButton(
-              tooltip: 'مورد بعدی هوشمند',
-              onPressed: !_smartQueueReady ||
-                      (_smartPlayer.currentIndex ?? 0) >=
-                          _smartQueueBookmarks.length - 1
-                  ? null
-                  : () => _skipSmartItem(next: true),
-              icon: const Icon(Icons.skip_next_rounded),
-            ),
-          ],
+              const SizedBox(width: 4),
+              IconButton.filledTonal(
+                tooltip: 'توقف پخش هوشمند',
+                onPressed: _stopSmartPlayback,
+                icon: const Icon(Icons.stop_rounded),
+              ),
+              IconButton(
+                tooltip: 'مورد بعدی هوشمند',
+                onPressed: !_smartQueueReady ||
+                        (_smartPlayer.currentIndex ?? 0) >=
+                            _smartQueueBookmarks.length - 1
+                    ? null
+                    : () => _skipSmartItem(next: true),
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+              IconButton(
+                tooltip: 'نمایش یا پنهان‌کردن پیشرفت پلیر',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(
+                  () => _showSmartSeekSlider = !_showSmartSeekSlider,
+                ),
+                icon: Icon(
+                  Icons.linear_scale_rounded,
+                  color: _showSmartSeekSlider ? colors.primary : null,
+                ),
+              ),
+              IconButton(
+                tooltip: 'تنظیم صدای پلیر هوشمند',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(
+                  () => _showSmartVolumeSlider = !_showSmartVolumeSlider,
+                ),
+                icon: Icon(
+                  _smartVolume == 0
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded,
+                  color: _showSmartVolumeSlider ? colors.primary : null,
+                ),
+              ),
+              IconButton(
+                tooltip: 'ترکیب صدای پلیرها و کنترل چهاراسلایدری',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(
+                  () => _showFloatingMixerPanel = !_showFloatingMixerPanel,
+                ),
+                icon: Icon(
+                  Icons.tune_rounded,
+                  color: _showFloatingMixerPanel ? colors.primary : null,
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            IconButton(
-              tooltip: 'نمایش یا پنهان‌کردن اسلایدر پیشرفته',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => setState(
-                () => _showSmartSeekSlider = !_showSmartSeekSlider,
-              ),
-              icon: Icon(
-                Icons.linear_scale_rounded,
-                color: _showSmartSeekSlider ? colors.primary : null,
-              ),
-            ),
-            IconButton(
-              tooltip: 'تنظیم صدای پلیر هوشمند',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => setState(
-                () => _showSmartVolumeSlider = !_showSmartVolumeSlider,
-              ),
-              icon: Icon(
-                _smartVolume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              ),
-            ),
-            IconButton(
-              tooltip: 'ترکیب صدای پلیرها',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => setState(
-                () => _showFloatingMixerPanel = !_showFloatingMixerPanel,
-              ),
-              icon: Icon(
-                Icons.tune_rounded,
-                color: _showFloatingMixerPanel ? colors.primary : null,
-              ),
-            ),
-          ],
-        ),
         if (_showSmartVolumeSlider)
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 8, end: 8, top: 2),
