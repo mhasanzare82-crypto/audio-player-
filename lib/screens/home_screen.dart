@@ -221,43 +221,132 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           debugPrint('Saved folder membership is invalid: $error');
         }
       }
+
+      // Re-scan the persisted SAF folders on startup. The native scanner copies
+      // each discovered audio file into app-private storage using a stable URI hash.
+      final importedBySource = <String, Map<String, String>>{};
+      for (final folder in savedFolders) {
+        final folderUri = folder['uri'];
+        if (folderUri == null || folderUri.isEmpty) continue;
+        try {
+          final imported = await _folderService.scanFolders([folderUri]);
+          for (final item in imported) {
+            final sourceUri = item['sourceUri'];
+            final localPath = item['uri'];
+            if (sourceUri == null ||
+                sourceUri.isEmpty ||
+                localPath == null ||
+                localPath.isEmpty) {
+              continue;
+            }
+            importedBySource[sourceUri] = item;
+            _trackFolderUris[localPath] = folderUri;
+          }
+        } catch (error) {
+          debugPrint('Saved folder could not be refreshed ($folderUri): $error');
+        }
+      }
+      final pathRemap = <String, String>{
+        for (final entry in importedBySource.entries)
+          entry.key: entry.value['uri']!,
+      };
+      for (final entry in pathRemap.entries) {
+        final folderUri = _trackFolderUris.remove(entry.key);
+        if (folderUri != null) _trackFolderUris[entry.value] = folderUri;
+      }
+
       final lyrics = await _store.loadLyrics();
       final savedBookmarks = await _store.loadBookmarks();
       final savedPlaylists = await _store.loadPlaylists();
       _smartTopicMode = preferences.getString('smart_topic_mode_v1') ?? 'manual';
       _smartOrderMode = preferences.getString('smart_order_mode_v1') ?? 'sequential';
       _selectedSmartTopic = preferences.getString('smart_selected_topic_v1');
-      if (!savedPlaylists.any((item) => item.id == _favoritesPlaylistId)) {
-        savedPlaylists.add(const AudioPlaylist(
+
+      final restoredTracks = saved
+          .map((track) => AudioTrack(
+                path: pathRemap[track.path] ?? track.path,
+                title: track.title,
+              ))
+          .where((track) =>
+              track.path.startsWith('content://') || File(track.path).existsSync())
+          .toList();
+      final knownPaths = restoredTracks.map((track) => track.path).toSet();
+      for (final item in importedBySource.values) {
+        final localPath = item['uri']!;
+        if (!knownPaths.add(localPath)) continue;
+        final name = item['name'] ?? 'فایل صوتی';
+        final dotIndex = name.lastIndexOf('.');
+        restoredTracks.add(AudioTrack(
+          path: localPath,
+          title: dotIndex > 0 ? name.substring(0, dotIndex) : name,
+        ));
+      }
+
+      final restoredBookmarks = savedBookmarks.map((bookmark) {
+        final newPath = pathRemap[bookmark.audioPath];
+        if (newPath == null) return bookmark;
+        return AudioBookmark(
+          id: bookmark.id,
+          audioPath: newPath,
+          audioTitle: bookmark.audioTitle,
+          positionMs: bookmark.positionMs,
+          endPositionMs: bookmark.endPositionMs,
+          isTopicRange: bookmark.isTopicRange,
+          isFullTrack: bookmark.isFullTrack,
+          createdAt: bookmark.createdAt,
+          title: bookmark.title,
+          topic: bookmark.topic,
+        );
+      }).toList();
+      final restoredPlaylists = savedPlaylists
+          .map((playlist) => playlist.copyWith(
+                trackPaths: playlist.trackPaths
+                    .map((path) => pathRemap[path] ?? path)
+                    .toList(),
+              ))
+          .toList();
+      final hadFavoritesPlaylist =
+          restoredPlaylists.any((item) => item.id == _favoritesPlaylistId);
+      if (!hadFavoritesPlaylist) {
+        restoredPlaylists.add(const AudioPlaylist(
           id: _favoritesPlaylistId,
           name: _favoritesPlaylistName,
           trackPaths: [],
         ));
-        await _store.savePlaylists(savedPlaylists);
       }
-      final available = saved
-          .where((track) => track.path.startsWith('content://') ||
-              File(track.path).existsSync())
-          .toList();
+      final restoredLyrics = <String, String>{
+        for (final entry in lyrics.entries)
+          pathRemap[entry.key] ?? entry.key: entry.value,
+      };
+
+      if (pathRemap.isNotEmpty ||
+          restoredTracks.length != saved.length ||
+          !hadFavoritesPlaylist) {
+        await _store.saveTracks(restoredTracks);
+        await _store.saveBookmarks(restoredBookmarks);
+        await _store.savePlaylists(restoredPlaylists);
+        await _store.saveLyrics(restoredLyrics);
+      }
+      await preferences.setString(
+        'library_track_folder_uris_v1',
+        jsonEncode(_trackFolderUris),
+      );
       if (!mounted) return;
       setState(() {
-        _tracks.addAll(available);
+        _tracks.addAll(restoredTracks);
         _libraryFolders
           ..clear()
           ..addAll(savedFolders);
-        _lyrics = lyrics;
+        _lyrics = restoredLyrics;
         _playlists
           ..clear()
-          ..addAll(savedPlaylists);
+          ..addAll(restoredPlaylists);
         _bookmarks
           ..clear()
-          ..addAll(savedBookmarks);
+          ..addAll(restoredBookmarks);
       });
       if (_tracks.isNotEmpty) {
         await _replacePlaylist(autoplay: false);
-      }
-      if (available.length != saved.length) {
-        await _store.saveTracks(_tracks);
       }
     } catch (error) {
       debugPrint('Library restore failed: $error');
@@ -844,7 +933,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return;
     }
     try {
-      final renamed = await _folderService.renameItem(track.path, newTitle);
+      final isImportedLibraryCopy = track.path.contains('/library_tracks/');
+      final renamed = isImportedLibraryCopy
+          ? {
+              'path': track.path,
+              'name': '$newTitle.${track.path.split('.').last}',
+            }
+          : await _folderService.renameItem(track.path, newTitle);
       final newPath = renamed['path'];
       if (newPath == null || newPath.isEmpty) {
         throw StateError('مسیر جدید فایل از سیستم دریافت نشد.');
@@ -1742,12 +1837,92 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<Duration?> _loadLibraryTrackDuration(String path) async {
     final probe = AudioPlayer();
     try {
-      await probe.setFilePath(path);
+      final uri = Uri.parse(path);
+      if (uri.scheme == 'content') {
+        await probe.setAudioSources([AudioSource.uri(uri)]);
+      } else {
+        await probe.setFilePath(path);
+      }
       return probe.duration;
     } catch (_) {
       return null;
     } finally {
       await probe.dispose();
+    }
+  }
+
+  bool _randomJumpInProgress = false;
+
+  Future<void> _randomJump() async {
+    if (_randomJumpInProgress || _tracks.isEmpty) return;
+    _randomJumpInProgress = true;
+    try {
+      final wasPlayingAtStart = _player.playing;
+      if (_player.sequence.length != _tracks.length) {
+        await _replacePlaylist(autoplay: false);
+      }
+      if (_player.sequence.length != _tracks.length || _tracks.isEmpty) {
+        _showMessage('فهرست پخش آماده نیست؛ دوباره تلاش کن.');
+        return;
+      }
+
+      final random = Random();
+      final currentIndexAtStart = _player.currentIndex ?? _currentIndex;
+      final candidates = List<int>.generate(_tracks.length, (index) => index)
+        ..remove(currentIndexAtStart)
+        ..shuffle(random);
+
+      int? selectedIndex;
+      Duration? selectedDuration;
+      for (final index in candidates) {
+        final duration = await _libraryTrackDuration(_tracks[index].path);
+        final currentIndexNow = _player.currentIndex ?? _currentIndex;
+        if (_tracks.length > 1 && index == currentIndexNow) continue;
+        if (duration != null && duration.inMilliseconds > 0) {
+          selectedIndex = index;
+          selectedDuration = duration;
+          break;
+        }
+      }
+
+      // If no other track has valid metadata, allow the current track as a fallback.
+      if (selectedIndex == null) {
+        final fallbackIndex = _player.currentIndex ?? _currentIndex;
+        if (fallbackIndex >= 0 && fallbackIndex < _tracks.length) {
+          final duration = await _libraryTrackDuration(_tracks[fallbackIndex].path);
+          if (duration != null && duration.inMilliseconds > 0) {
+            selectedIndex = fallbackIndex;
+            selectedDuration = duration;
+          }
+        }
+      }
+
+      if (selectedIndex == null || selectedDuration == null) {
+        _showMessage('مدت‌زمان معتبر برای هیچ‌یک از فایل‌های کتابخانه پیدا نشد.');
+        return;
+      }
+
+      final durationMs = selectedDuration.inMilliseconds;
+      final latestStartMs =
+          durationMs > 1000 ? durationMs - 1000 : durationMs - 1;
+      final randomPosition = Duration(
+        milliseconds: random.nextInt(latestStartMs + 1),
+      );
+
+      // seek(index:) addresses the original sequence index. Shuffle changes
+      // playback order, not the index used to address an item in sequence.
+      final shouldResumePlayback = wasPlayingAtStart &&
+          (_player.playing ||
+              _player.processingState == ProcessingState.completed);
+      await _player.seek(randomPosition, index: selectedIndex);
+      if (shouldResumePlayback) {
+        await _player.play();
+        await _syncCrossfadePlayback();
+      }
+    } catch (error) {
+      _showMessage('پرش تصادفی انجام نشد: $error');
+    } finally {
+      _randomJumpInProgress = false;
     }
   }
 
@@ -2353,19 +2528,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ],
         ),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'مورد قبلی هوشمند',
-              onPressed: !_smartQueueReady ||
-                      (_smartPlayer.currentIndex ?? 0) <= 0
-                  ? null
-                  : () => _skipSmartItem(next: false),
-              icon: const Icon(Icons.skip_previous_rounded),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: FilledButton.icon(
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'مورد قبلی هوشمند',
+                onPressed: !_smartQueueReady ||
+                        (_smartPlayer.currentIndex ?? 0) <= 0
+                    ? null
+                    : () => _skipSmartItem(next: false),
+                icon: const Icon(Icons.skip_previous_rounded),
+              ),
+              const SizedBox(width: 4),
+              FilledButton.icon(
                 onPressed: topics.isEmpty ? null : _toggleSmartPlayback,
                 icon: StreamBuilder<bool>(
                   stream: _smartPlayer.playingStream,
@@ -2380,66 +2557,64 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   stream: _smartPlayer.playingStream,
                   initialData: _smartPlayer.playing,
                   builder: (context, snapshot) => Text(
-                    snapshot.data == true ? 'مکث' : 'شروع پخش هوشمند',
+                    snapshot.data == true ? 'مکث' : 'پخش هوشمند',
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            IconButton.filledTonal(
-              tooltip: 'توقف پخش هوشمند',
-              onPressed: _stopSmartPlayback,
-              icon: const Icon(Icons.stop_rounded),
-            ),
-            IconButton(
-              tooltip: 'مورد بعدی هوشمند',
-              onPressed: !_smartQueueReady ||
-                      (_smartPlayer.currentIndex ?? 0) >=
-                          _smartQueueBookmarks.length - 1
-                  ? null
-                  : () => _skipSmartItem(next: true),
-              icon: const Icon(Icons.skip_next_rounded),
-            ),
-          ],
+              const SizedBox(width: 4),
+              IconButton.filledTonal(
+                tooltip: 'توقف پخش هوشمند',
+                onPressed: _stopSmartPlayback,
+                icon: const Icon(Icons.stop_rounded),
+              ),
+              IconButton(
+                tooltip: 'مورد بعدی هوشمند',
+                onPressed: !_smartQueueReady ||
+                        (_smartPlayer.currentIndex ?? 0) >=
+                            _smartQueueBookmarks.length - 1
+                    ? null
+                    : () => _skipSmartItem(next: true),
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+              IconButton(
+                tooltip: 'نمایش یا پنهان‌کردن پیشرفت پلیر',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(
+                  () => _showSmartSeekSlider = !_showSmartSeekSlider,
+                ),
+                icon: Icon(
+                  Icons.linear_scale_rounded,
+                  color: _showSmartSeekSlider ? colors.primary : null,
+                ),
+              ),
+              IconButton(
+                tooltip: 'تنظیم صدای پلیر هوشمند',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(
+                  () => _showSmartVolumeSlider = !_showSmartVolumeSlider,
+                ),
+                icon: Icon(
+                  _smartVolume == 0
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded,
+                  color: _showSmartVolumeSlider ? colors.primary : null,
+                ),
+              ),
+              IconButton(
+                tooltip: 'ترکیب صدای پلیرها و کنترل چهاراسلایدری',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(
+                  () => _showFloatingMixerPanel = !_showFloatingMixerPanel,
+                ),
+                icon: Icon(
+                  Icons.tune_rounded,
+                  color: _showFloatingMixerPanel ? colors.primary : null,
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            IconButton(
-              tooltip: 'نمایش یا پنهان‌کردن اسلایدر پیشرفته',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => setState(
-                () => _showSmartSeekSlider = !_showSmartSeekSlider,
-              ),
-              icon: Icon(
-                Icons.linear_scale_rounded,
-                color: _showSmartSeekSlider ? colors.primary : null,
-              ),
-            ),
-            IconButton(
-              tooltip: 'تنظیم صدای پلیر هوشمند',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => setState(
-                () => _showSmartVolumeSlider = !_showSmartVolumeSlider,
-              ),
-              icon: Icon(
-                _smartVolume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              ),
-            ),
-            IconButton(
-              tooltip: 'ترکیب صدای پلیرها',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => setState(
-                () => _showFloatingMixerPanel = !_showFloatingMixerPanel,
-              ),
-              icon: Icon(
-                Icons.tune_rounded,
-                color: _showFloatingMixerPanel ? colors.primary : null,
-              ),
-            ),
-          ],
-        ),
         if (_showSmartVolumeSlider)
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 8, end: 8, top: 2),
@@ -3491,6 +3666,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     onPressed: track == null ? null : _toggleShuffle,
                     color: _shuffle ? colors.primary : colors.onSurfaceVariant,
                     icon: const Icon(Icons.shuffle, size: 27),
+                  ),
+                  IconButton(
+                    tooltip: 'پرش تصادفی فایل و زمان',
+                    onPressed: track == null || _randomJumpInProgress
+                        ? null
+                        : _randomJump,
+                    icon: const Icon(Icons.casino_outlined, size: 27),
                   ),
                   IconButton(
                     tooltip: '۱۵ ثانیه عقب',

@@ -14,6 +14,8 @@ import android.os.Build
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
+import java.io.File
+import java.security.MessageDigest
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -346,28 +348,61 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun scanFolders(folderUris: List<String>): List<Map<String, String>> {
+        val libraryDirectory = File(filesDir, "library_tracks")
+        if (!libraryDirectory.exists() && !libraryDirectory.mkdirs()) {
+            throw IllegalStateException("فضای ذخیره‌سازی کتابخانه ساخته نشد.")
+        }
+
         val found = linkedMapOf<String, Map<String, String>>()
         folderUris.forEach { value ->
             val root = DocumentFile.fromTreeUri(this, Uri.parse(value))
                 ?: return@forEach
-            scanDocument(root, found)
+            scanDocument(root, found, libraryDirectory)
         }
         return found.values.toList()
     }
 
     private fun scanDocument(
         document: DocumentFile,
-        found: MutableMap<String, Map<String, String>>
+        found: MutableMap<String, Map<String, String>>,
+        libraryDirectory: File
     ) {
         if (document.isDirectory) {
-            document.listFiles().forEach { child -> scanDocument(child, found) }
+            document.listFiles().forEach { child ->
+                scanDocument(child, found, libraryDirectory)
+            }
             return
         }
         if (!document.isFile) return
         val name = document.name ?: return
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension !in setOf("mp3", "wav", "flac", "aac", "m4a")) return
-        val uri = document.uri.toString()
-        found[uri] = mapOf("uri" to uri, "name" to name)
+
+        val sourceUri = document.uri.toString()
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(sourceUri.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+        val destination = File(libraryDirectory, "$digest.$extension")
+        if (!destination.exists() || destination.length() == 0L) {
+            val temporary = File(libraryDirectory, "$digest.$extension.tmp")
+            try {
+                val input = contentResolver.openInputStream(document.uri) ?: return
+                input.use { source ->
+                    temporary.outputStream().use { output -> source.copyTo(output) }
+                }
+                if (!temporary.renameTo(destination)) {
+                    temporary.copyTo(destination, overwrite = true)
+                    temporary.delete()
+                }
+            } catch (error: Exception) {
+                temporary.delete()
+                return
+            }
+        }
+
+        if (destination.exists() && destination.length() > 0L) {
+            val localPath = destination.absolutePath
+            found[localPath] = mapOf("uri" to localPath, "name" to name, "sourceUri" to sourceUri)
+        }
     }
 }

@@ -40,6 +40,7 @@ class FolderLibraryService {
         .map((item) => {
               'uri': item['uri'].toString(),
               'name': item['name'].toString(),
+              'sourceUri': item['sourceUri']?.toString() ?? '',
             })
         .toList();
   }
