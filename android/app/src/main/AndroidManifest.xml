@@ -7,7 +7,8 @@
     <application
         android:label="پلیر صوتی"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowAudioPlaybackCapture="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -34,6 +35,11 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".AudioPlaybackCaptureService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
