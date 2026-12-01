@@ -43,7 +43,7 @@ class FolderLibraryService {
               'sourceUri': item['sourceUri']?.toString() ?? '',
               'relativePath': item['relativePath']?.toString() ?? '',
               'folderUri': folderUris.length == 1 ? folderUris.first : '',
-            }))
+            })
         .toList();
   }
 }

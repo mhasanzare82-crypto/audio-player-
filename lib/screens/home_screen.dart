@@ -297,6 +297,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         restoredTracks.add(AudioTrack(
           path: localPath,
           title: dotIndex > 0 ? name.substring(0, dotIndex) : name,
+          folderUri: item['folderUri'],
+          relativeFolderPath: item['relativePath'] ?? '',
         ));
       }
 
@@ -339,6 +341,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
       if (pathRemap.isNotEmpty ||
           restoredTracks.length != saved.length ||
+          importedByLocalPath.isNotEmpty ||
           !hadFavoritesPlaylist) {
         await _store.saveTracks(restoredTracks);
         await _store.saveBookmarks(restoredBookmarks);
