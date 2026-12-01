@@ -3242,15 +3242,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 title: Row(
+                  textDirection: TextDirection.ltr,
                   children: [
-                    Expanded(
-                      child: _MarqueeText(
-                        text: track.title,
-                        style: const TextStyle(fontSize: 14),
-                        gap: 28,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
                     FutureBuilder<Duration?>(
                       future: _libraryTrackDuration(track.path),
                       builder: (context, snapshot) {
@@ -3265,6 +3258,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           ),
                         );
                       },
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: _MarqueeText(
+                          text: track.title,
+                          style: const TextStyle(fontSize: 14),
+                          gap: 28,
+                        ),
+                      ),
                     ),
                   ],
                 ),
