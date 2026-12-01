@@ -456,12 +456,10 @@ class MainActivity : FlutterActivity() {
         if (!libraryDirectory.exists() && !libraryDirectory.mkdirs()) {
             throw IllegalStateException("فضای ذخیره‌سازی کتابخانه ساخته نشد.")
         }
-
         val found = linkedMapOf<String, Map<String, String>>()
         folderUris.forEach { value ->
-            val root = DocumentFile.fromTreeUri(this, Uri.parse(value))
-                ?: return@forEach
-            scanDocument(root, found, libraryDirectory)
+            val root = DocumentFile.fromTreeUri(this, Uri.parse(value)) ?: return@forEach
+            scanDocument(root, found, libraryDirectory, "")
         }
         return found.values.toList()
     }
@@ -469,11 +467,17 @@ class MainActivity : FlutterActivity() {
     private fun scanDocument(
         document: DocumentFile,
         found: MutableMap<String, Map<String, String>>,
-        libraryDirectory: File
+        libraryDirectory: File,
+        relativeFolderPath: String
     ) {
         if (document.isDirectory) {
             document.listFiles().forEach { child ->
-                scanDocument(child, found, libraryDirectory)
+                val childName = child.name ?: return@forEach
+                val childPath = if (child.isDirectory) {
+                    if (relativeFolderPath.isEmpty()) "$childName/"
+                    else "$relativeFolderPath$childName/"
+                } else relativeFolderPath
+                scanDocument(child, found, libraryDirectory, childPath)
             }
             return
         }
@@ -481,7 +485,6 @@ class MainActivity : FlutterActivity() {
         val name = document.name ?: return
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension !in setOf("mp3", "wav", "flac", "aac", "m4a")) return
-
         val sourceUri = document.uri.toString()
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(sourceUri.toByteArray(Charsets.UTF_8))
@@ -503,10 +506,14 @@ class MainActivity : FlutterActivity() {
                 return
             }
         }
-
         if (destination.exists() && destination.length() > 0L) {
             val localPath = destination.absolutePath
-            found[localPath] = mapOf("uri" to localPath, "name" to name, "sourceUri" to sourceUri)
+            found[localPath] = mapOf(
+                "uri" to localPath,
+                "name" to name,
+                "sourceUri" to sourceUri,
+                "relativePath" to relativeFolderPath
+            )
         }
     }
 }
