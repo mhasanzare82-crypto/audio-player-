@@ -2039,10 +2039,32 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return;
       }
 
+      // Match the exact folder currently selected in the Library. The empty
+      // relative path means files directly inside the selected parent folder,
+      // not files in its child folders, just like the Library list itself.
+      final selectedFolderUri = _activeLibraryFolderUri;
+      final selectedRelativePath = _activeLibraryRelativePath;
+      final eligibleIndices = <int>[];
+      for (var index = 0; index < _tracks.length; index++) {
+        final track = _tracks[index];
+        if (selectedFolderUri == null ||
+            ((track.folderUri ?? _trackFolderUris[track.path]) ==
+                    selectedFolderUri &&
+                track.relativeFolderPath == selectedRelativePath)) {
+          eligibleIndices.add(index);
+        }
+      }
+
+      if (eligibleIndices.isEmpty) {
+        _showMessage('در پوشهٔ انتخاب‌شده فایل صوتی‌ای وجود ندارد.');
+        return;
+      }
+
       final random = Random();
       final currentIndexAtStart = _player.currentIndex ?? _currentIndex;
-      final candidates = List<int>.generate(_tracks.length, (index) => index)
-        ..remove(currentIndexAtStart)
+      final candidates = eligibleIndices
+          .where((index) => index != currentIndexAtStart)
+          .toList()
         ..shuffle(random);
 
       int? selectedIndex;
@@ -2050,7 +2072,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       for (final index in candidates) {
         final duration = await _libraryTrackDuration(_tracks[index].path);
         final currentIndexNow = _player.currentIndex ?? _currentIndex;
-        if (_tracks.length > 1 && index == currentIndexNow) continue;
+        if (eligibleIndices.length > 1 && index == currentIndexNow) continue;
         if (duration != null && duration.inMilliseconds > 0) {
           selectedIndex = index;
           selectedDuration = duration;
@@ -2058,20 +2080,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
       }
 
-      // If no other track has valid metadata, allow the current track as a fallback.
+      // If no other eligible track has valid metadata, use a valid track
+      // from the selected folder; never fall back to a track outside it.
       if (selectedIndex == null) {
-        final fallbackIndex = _player.currentIndex ?? _currentIndex;
-        if (fallbackIndex >= 0 && fallbackIndex < _tracks.length) {
-          final duration = await _libraryTrackDuration(_tracks[fallbackIndex].path);
+        final fallbackIndices = <int>[
+          if (eligibleIndices.contains(currentIndexAtStart)) currentIndexAtStart,
+          ...eligibleIndices.where((index) => index != currentIndexAtStart),
+        ];
+        for (final index in fallbackIndices) {
+          final duration = await _libraryTrackDuration(_tracks[index].path);
           if (duration != null && duration.inMilliseconds > 0) {
-            selectedIndex = fallbackIndex;
+            selectedIndex = index;
             selectedDuration = duration;
+            break;
           }
         }
       }
 
       if (selectedIndex == null || selectedDuration == null) {
-        _showMessage('مدت‌زمان معتبر برای هیچ‌یک از فایل‌های کتابخانه پیدا نشد.');
+        _showMessage('مدت‌زمان معتبر برای فایل‌های پوشهٔ انتخاب‌شده پیدا نشد.');
         return;
       }
 
