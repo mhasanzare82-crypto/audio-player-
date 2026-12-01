@@ -4,17 +4,28 @@ class AudioTrack {
   const AudioTrack({
     required this.path,
     required this.title,
+    this.folderUri,
+    this.relativeFolderPath = '',
   });
 
   final String path;
   final String title;
+  final String? folderUri;
+  final String relativeFolderPath;
 
-  Map<String, dynamic> toJson() => {'path': path, 'title': title};
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'title': title,
+        if (folderUri != null) 'folderUri': folderUri,
+        'relativeFolderPath': relativeFolderPath,
+      };
 
   factory AudioTrack.fromJson(Map<String, dynamic> json) {
     return AudioTrack(
       path: json['path'] as String,
       title: json['title'] as String,
+      folderUri: json['folderUri'] as String?,
+      relativeFolderPath: (json['relativeFolderPath'] as String?) ?? '',
     );
   }
 

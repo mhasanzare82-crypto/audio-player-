@@ -13,6 +13,22 @@ class FolderLibraryService {
     return {'uri': uri, 'name': name};
   }
 
+  Future<List<Map<String, String>>> listFolders(String treeUri) async {
+    final result = await _channel.invokeListMethod<dynamic>(
+      'listFolders',
+      {'uri': treeUri},
+    );
+    if (result == null) return [];
+    return result
+        .whereType<Map>()
+        .map((item) => {
+              'uri': item['uri'].toString(),
+              'name': item['name'].toString(),
+              'relativePath': item['relativePath']?.toString() ?? '',
+            })
+        .toList();
+  }
+
   Future<Map<String, String>> renameItem(String path, String newName) async {
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'renameItem',
@@ -41,6 +57,8 @@ class FolderLibraryService {
               'uri': item['uri'].toString(),
               'name': item['name'].toString(),
               'sourceUri': item['sourceUri']?.toString() ?? '',
+              'relativePath': item['relativePath']?.toString() ?? '',
+              'folderUri': folderUris.length == 1 ? folderUris.first : '',
             })
         .toList();
   }
