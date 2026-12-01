@@ -3460,13 +3460,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ),
                   const SizedBox(height: 7),
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
                         tooltip: 'ثبت نشانک در زمان فعلی',
                         onPressed: track == null ? null : _addBookmark,
                         icon: const Icon(Icons.bookmark_add_outlined),
                       ),
                       IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
                         tooltip: _isRecording ? 'توقف ضبط و ذخیره فایل' : 'ضبط صدای پلیر',
                         onPressed: track == null || _recordingRequestInProgress
                             ? null
@@ -3486,6 +3493,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             : (_) => _endFullTrackBookmarkHold(),
                         onPointerCancel: (_) => _cancelFullTrackBookmarkHold(),
                         child: IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
                           tooltip: 'لمس کوتاه: نشانک بازه | نگه‌داشتن ۲ ثانیه: نشانک کل فایل',
                           onPressed: null,
                           color: _pendingTopicStartMs == null ? null : colors.primary,
@@ -3497,6 +3507,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ),
                       ),
                       IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
                         tooltip: _currentTrack == null
                             ? 'علاقه‌مندی‌ها (ابتدا یک فایل پخش کن)'
                             : _currentTrackIsFavorite
@@ -3513,6 +3526,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ),
                       ),
                       IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
                         tooltip: 'پخش هوشمند',
                         onPressed: _toggleSmartPlayback,
                         icon: StreamBuilder<bool>(
@@ -3526,6 +3542,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ),
                       ),
                       IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
                         tooltip: 'تنظیم صدای پلیر',
                         onPressed: _showVolumeSettings,
                         icon: Icon(
@@ -3536,6 +3555,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                   : Icons.volume_up_rounded,
                           color: colors.primary,
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'پرش تصادفی فایل و زمان',
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: track == null || _randomJumpInProgress
+                            ? null
+                            : _randomJump,
+                        icon: const Icon(Icons.casino_outlined, size: 20),
                       ),
                       InkWell(
                         borderRadius: BorderRadius.circular(8),
@@ -3575,7 +3604,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           );
                         },
                         child: Padding(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.all(4),
                           child: Text(
                             '${_speed.toStringAsFixed(2)}x',
                             style: TextStyle(
@@ -3586,6 +3615,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ),
                       ),
                       IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
                         tooltip: 'نمایش چهار اسلایدر کنترل پلیرها',
                         onPressed: () => setState(
                           () => _showFloatingMixerPanel = !_showFloatingMixerPanel,
@@ -3768,13 +3800,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     onPressed: track == null ? null : _toggleShuffle,
                     color: _shuffle ? colors.primary : colors.onSurfaceVariant,
                     icon: const Icon(Icons.shuffle, size: 27),
-                  ),
-                  IconButton(
-                    tooltip: 'پرش تصادفی فایل و زمان',
-                    onPressed: track == null || _randomJumpInProgress
-                        ? null
-                        : _randomJump,
-                    icon: const Icon(Icons.casino_outlined, size: 27),
                   ),
                   IconButton(
                     tooltip: '۱۵ ثانیه عقب',
