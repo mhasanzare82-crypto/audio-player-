@@ -151,6 +151,18 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "pickFolder" -> pickFolder(result)
+                    "listFolders" -> {
+                        val treeUri = call.argument<String>("uri")
+                        if (treeUri.isNullOrBlank()) {
+                            result.error("INVALID_FOLDER_URI", "آدرس پوشه معتبر نیست.", null)
+                        } else {
+                            try {
+                                result.success(listFolders(treeUri))
+                            } catch (error: Exception) {
+                                result.error("LIST_FOLDERS_FAILED", error.message, null)
+                            }
+                        }
+                    }
                     "scanFolders" -> {
                         val uris = call.argument<List<String>>("uris") ?: emptyList()
                         try {
@@ -449,6 +461,51 @@ class MainActivity : FlutterActivity() {
             if (cursor.moveToFirst()) return cursor.getString(0)
         }
         return null
+    }
+
+    private fun listFolders(treeUriValue: String): List<Map<String, String>> {
+        val treeUri = Uri.parse(treeUriValue)
+        val root = DocumentFile.fromTreeUri(this, treeUri)
+            ?: throw IllegalStateException("پوشه انتخاب‌شده قابل دسترسی نیست.")
+        val authority = treeUri.authority
+            ?: throw IllegalStateException("شناسه ارائه‌دهنده پوشه معتبر نیست.")
+        val folders = mutableListOf<Map<String, String>>()
+        folders.add(
+            mapOf(
+                "uri" to treeUri.toString(),
+                "name" to (root.name ?: "پوشه اصلی"),
+                "relativePath" to ""
+            )
+        )
+
+        fun visit(directory: DocumentFile, relativePath: String) {
+            directory.listFiles()
+                .filter { it.isDirectory }
+                .forEach { child ->
+                    val childName = child.name ?: return@forEach
+                    val documentId = DocumentsContract.getDocumentId(child.uri)
+                    val childTreeUri = DocumentsContract.buildTreeDocumentUri(
+                        authority,
+                        documentId
+                    )
+                    val childRelativePath = if (relativePath.isEmpty()) {
+                        "$childName/"
+                    } else {
+                        "$relativePath$childName/"
+                    }
+                    folders.add(
+                        mapOf(
+                            "uri" to childTreeUri.toString(),
+                            "name" to childName,
+                            "relativePath" to childRelativePath
+                        )
+                    )
+                    visit(child, childRelativePath)
+                }
+        }
+
+        visit(root, "")
+        return folders
     }
 
     private fun scanFolders(folderUris: List<String>): List<Map<String, String>> {
