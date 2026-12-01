@@ -3248,7 +3248,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       for (final track in folderTracks) {
         final relative = track.relativeFolderPath;
         if (!relative.startsWith(_activeLibraryRelativePath) ||
-            relative == _activeLibraryRelativePath) continue;
+            relative == _activeLibraryRelativePath) { continue; }
         final remainder = relative.substring(_activeLibraryRelativePath.length);
         final segment = remainder.split('/').first;
         if (segment.isNotEmpty &&
