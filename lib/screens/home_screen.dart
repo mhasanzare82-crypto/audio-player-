@@ -3099,6 +3099,41 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildLibraryTab(ColorScheme colors) {
+    // Flatten every known folder path into a separate selectable row.
+    // The root folder and each nested level remain independently selectable.
+    final folderRows = <({String uri, String relativePath, String label})>[];
+    for (final root in _libraryFolders) {
+      final rootUri = root['uri'] ?? '';
+      if (rootUri.isEmpty) continue;
+      final rootName = root['name'] ?? 'پوشه';
+      folderRows.add((uri: rootUri, relativePath: '', label: rootName));
+      final nestedPaths = <String>{};
+      for (final track in _tracks) {
+        final trackRoot = track.folderUri ?? _trackFolderUris[track.path];
+        if (trackRoot != rootUri) continue;
+        final parts = track.relativeFolderPath
+            .split('/')
+            .where((part) => part.isNotEmpty)
+            .toList();
+        var current = '';
+        for (final part in parts) {
+          current = current.isEmpty ? '$part/' : '$current$part/';
+          nestedPaths.add(current);
+        }
+      }
+      final sortedNestedPaths = nestedPaths.toList()..sort();
+      for (final relativePath in sortedNestedPaths) {
+        final displayPath = relativePath
+            .split('/')
+            .where((part) => part.isNotEmpty)
+            .join(' / ');
+        folderRows.add((
+          uri: rootUri,
+          relativePath: relativePath,
+          label: '$rootName / $displayPath',
+        ));
+      }
+    }
     final hasLibraryItems = _libraryFolders.isNotEmpty || _tracks.isNotEmpty;
     final actions = Row(
       children: [
@@ -3168,16 +3203,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     visualDensity: VisualDensity.compact,
                   ),
                 ),
-                for (final folder in _libraryFolders)
+                for (final folder in folderRows)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 8),
                     child: ChoiceChip(
                       avatar: const Icon(Icons.folder_rounded, size: 16),
-                      label: Text(folder['name'] ?? 'پوشه'),
-                      selected: _activeLibraryFolderUri == folder['uri'],
+                      label: Text(folder.label),
+                      selected: _activeLibraryFolderUri == folder.uri &&
+                          _activeLibraryRelativePath == folder.relativePath,
                       onSelected: (_) => setState(() {
-                        _activeLibraryFolderUri = folder['uri'];
-                        _activeLibraryRelativePath = '';
+                        _activeLibraryFolderUri = folder.uri;
+                        _activeLibraryRelativePath = folder.relativePath;
                       }),
                       visualDensity: VisualDensity.compact,
                     ),
