@@ -153,10 +153,22 @@ class MainActivity : FlutterActivity() {
                     "pickFolder" -> pickFolder(result)
                     "scanFolders" -> {
                         val uris = call.argument<List<String>>("uris") ?: emptyList()
-                        try {
-                            result.success(scanFolders(uris))
-                        } catch (error: Exception) {
-                            result.error("SCAN_FAILED", error.message, null)
+                        // SAF traversal and media-file copying can be slow. Never run
+                        // it on Android's main thread: large folders can otherwise
+                        // freeze startup and trigger an Application Not Responding.
+                        Thread {
+                            try {
+                                val scanned = scanFolders(uris)
+                                runOnUiThread { result.success(scanned) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error("SCAN_FAILED", error.message, null)
+                                }
+                            }
+                        }.apply {
+                            name = "AudioLibraryFolderScan"
+                            isDaemon = true
+                            start()
                         }
                     }
                     "renameItem" -> {
