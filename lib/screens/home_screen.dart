@@ -228,6 +228,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
       }
 
+      // Render the already-cached library immediately. Refreshing persisted SAF
+      // folders can take time, but it must not keep the user waiting for the
+      // previously imported tracks and folder list to appear.
+      final cachedTracks = saved
+          .where((track) =>
+              track.path.startsWith('content://') || File(track.path).existsSync())
+          .toList();
+      if (mounted) {
+        setState(() {
+          _tracks
+            ..clear()
+            ..addAll(cachedTracks);
+          _libraryFolders
+            ..clear()
+            ..addAll(savedFolders);
+        });
+      }
+
       // Re-scan the persisted SAF folders on startup. The native scanner copies
       // each discovered audio file into app-private storage using a stable URI hash.
       final importedBySource = <String, Map<String, String>>{};
@@ -339,7 +357,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       );
       if (!mounted) return;
       setState(() {
-        _tracks.addAll(restoredTracks);
+        _tracks
+          ..clear()
+          ..addAll(restoredTracks);
         _libraryFolders
           ..clear()
           ..addAll(savedFolders);
