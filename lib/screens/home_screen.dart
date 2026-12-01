@@ -67,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final List<Map<String, String>> _libraryFolders = [];
   final Map<String, String> _trackFolderUris = {};
   String? _activeLibraryFolderUri;
+  String _activeLibraryRelativePath = '';
   Map<String, String> _lyrics = {};
   int _currentIndex = -1;
   bool _shuffle = false;
@@ -268,11 +269,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _smartOrderMode = preferences.getString('smart_order_mode_v1') ?? 'sequential';
       _selectedSmartTopic = preferences.getString('smart_selected_topic_v1');
 
+      final importedByLocalPath = <String, Map<String, String>>{
+        for (final item in importedBySource.values)
+          if (item['uri'] != null) item['uri']!: item,
+      };
       final restoredTracks = saved
-          .map((track) => AudioTrack(
-                path: pathRemap[track.path] ?? track.path,
-                title: track.title,
-              ))
+          .map((track) {
+            final localPath = pathRemap[track.path] ?? track.path;
+            final imported = importedByLocalPath[localPath];
+            return AudioTrack(
+              path: localPath,
+              title: track.title,
+              folderUri: imported?['folderUri'] ?? track.folderUri,
+              relativeFolderPath:
+                  imported?['relativePath'] ?? track.relativeFolderPath,
+            );
+          })
           .where((track) =>
               track.path.startsWith('content://') || File(track.path).existsSync())
           .toList();
@@ -629,7 +641,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         final name = item['name']!;
         final dotIndex = name.lastIndexOf('.');
         final title = dotIndex > 0 ? name.substring(0, dotIndex) : name;
-        added.add(AudioTrack(path: uri, title: title));
+        added.add(AudioTrack(
+          path: uri,
+          title: title,
+          folderUri: folderUri,
+          relativeFolderPath: item['relativePath'] ?? '',
+        ));
         }
       }
       final preferences = await SharedPreferences.getInstance();
@@ -3141,7 +3158,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   child: ChoiceChip(
                     label: const Text('همه'),
                     selected: _activeLibraryFolderUri == null,
-                    onSelected: (_) => setState(() => _activeLibraryFolderUri = null),
+                    onSelected: (_) => setState(() {
+                       _activeLibraryFolderUri = null;
+                       _activeLibraryRelativePath = '';
+                     }),
                     visualDensity: VisualDensity.compact,
                   ),
                 ),
@@ -3152,9 +3172,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       avatar: const Icon(Icons.folder_rounded, size: 16),
                       label: Text(folder['name'] ?? 'پوشه'),
                       selected: _activeLibraryFolderUri == folder['uri'],
-                      onSelected: (_) => setState(
-                        () => _activeLibraryFolderUri = folder['uri'],
-                      ),
+                      onSelected: (_) => setState(() {
+                        _activeLibraryFolderUri = folder['uri'];
+                        _activeLibraryRelativePath = '';
+                      }),
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
@@ -3173,19 +3194,71 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final folderTracks = _activeLibraryFolderUri == null
         ? _tracks
         : _tracks.where((track) =>
-            _trackFolderUris[track.path] == _activeLibraryFolderUri).toList();
-    final visibleTracks = query.isEmpty
-        ? folderTracks
-        : folderTracks.where((track) =>
+            (track.folderUri ?? _trackFolderUris[track.path]) ==
+                _activeLibraryFolderUri).toList();
+    final visibleTracks = folderTracks.where((track) =>
+        track.relativeFolderPath == _activeLibraryRelativePath &&
+        (query.isEmpty ||
             track.title.toLowerCase().contains(query) ||
-            track.path.toLowerCase().contains(query)).toList();
-    final itemCount = visibleTracks.length;
+            track.path.toLowerCase().contains(query))).toList();
+    final childFolders = <String>{};
+    if (_activeLibraryFolderUri == null) {
+      childFolders.addAll(_libraryFolders.map((folder) => folder['uri'] ?? ''));
+      childFolders.remove('');
+    } else {
+      for (final track in folderTracks) {
+        final relative = track.relativeFolderPath;
+        if (!relative.startsWith(_activeLibraryRelativePath) ||
+            relative == _activeLibraryRelativePath) continue;
+        final remainder = relative.substring(_activeLibraryRelativePath.length);
+        final segment = remainder.split('/').first;
+        if (segment.isNotEmpty &&
+            (query.isEmpty || segment.toLowerCase().contains(query))) {
+          childFolders.add(segment);
+        }
+      }
+    }
+    final visibleChildFolders = childFolders.toList()..sort();
+    final itemCount = visibleChildFolders.length + visibleTracks.length;
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: actions,
         ),
+        if (_activeLibraryFolderUri != null &&
+            _activeLibraryRelativePath.isNotEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 6),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'بازگشت به پوشه قبلی',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() {
+                    final parts = _activeLibraryRelativePath
+                        .split('/')
+                        .where((part) => part.isNotEmpty)
+                        .toList();
+                    if (parts.isNotEmpty) parts.removeLast();
+                    _activeLibraryRelativePath =
+                        parts.isEmpty ? '' : '${parts.join('/')}/';
+                  }),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                Expanded(
+                  child: Text(
+                    '${_libraryFolders.firstWhere(
+                      (folder) => folder['uri'] == _activeLibraryFolderUri,
+                      orElse: () => {'name': 'پوشه'},
+                    )['name']} / ${_activeLibraryRelativePath.replaceAll('/', ' / ')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: itemCount == 0
               ? Center(
@@ -3206,7 +3279,34 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               color: colors.outlineVariant.withValues(alpha: 0.55),
             ),
             itemBuilder: (context, index) {
-              final track = visibleTracks[index];
+              if (index < visibleChildFolders.length) {
+                final folderName = visibleChildFolders[index];
+                if (_activeLibraryFolderUri == null) {
+                  final folder = _libraryFolders.firstWhere(
+                    (item) => item['uri'] == folderName,
+                    orElse: () => {'uri': folderName, 'name': 'پوشه'},
+                  );
+                  return ListTile(
+                    leading: const Icon(Icons.folder_rounded),
+                    title: Text(folder['name'] ?? 'پوشه'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => setState(() {
+                      _activeLibraryFolderUri = folderName;
+                      _activeLibraryRelativePath = '';
+                    }),
+                  );
+                }
+                return ListTile(
+                  leading: const Icon(Icons.folder_rounded),
+                  title: Text(folderName),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => setState(() {
+                    _activeLibraryRelativePath =
+                        '$_activeLibraryRelativePath$folderName/';
+                  }),
+                );
+              }
+              final track = visibleTracks[index - visibleChildFolders.length];
               final trackIndex = _tracks.indexOf(track);
               final isCurrent = _currentIndex == trackIndex;
               return ListTile(
