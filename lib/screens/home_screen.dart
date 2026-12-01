@@ -577,16 +577,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 OutlinedButton.icon(
                   onPressed: () async {
                     try {
-                      final folder = await _folderService.pickFolder();
-                      if (folder == null) return;
-                      if (selected.any((item) => item['uri'] == folder['uri'])) return;
-                      setDialogState(() => selected.add(folder));
+                      final root = await _folderService.pickFolder();
+                      if (root == null) return;
+                      final choices = await _selectFoldersFromTree(root);
+                      if (choices == null || choices.isEmpty) return;
+                      setDialogState(() {
+                        for (final folder in choices) {
+                          if (!selected.any((item) => item['uri'] == folder['uri'])) {
+                            selected.add(folder);
+                          }
+                        }
+                      });
                     } catch (error) {
-                      if (mounted) _showMessage('انتخاب پوشه ناموفق بود: $error');
+                      if (mounted) _showMessage('انتخاب پوشه‌ها ناموفق بود: $error');
                     }
                   },
                   icon: const Icon(Icons.create_new_folder_outlined),
-                  label: const Text('افزودن پوشه'),
+                  label: const Text('افزودن پوشه و زیرپوشه‌ها'),
                 ),
               ],
             ),
@@ -608,6 +615,91 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     },
               icon: const Icon(Icons.sync),
               label: const Text('شروع اسکن'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<List<Map<String, String>>?> _selectFoldersFromTree(
+    Map<String, String> root,
+  ) async {
+    final folders = await _folderService.listFolders(root['uri']!);
+    if (!mounted) return null;
+    final selectedUris = <String>{};
+    return showDialog<List<Map<String, String>>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('انتخاب پوشه‌ها: ${root['name'] ?? 'پوشه'}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: 420,
+            child: folders.isEmpty
+                ? const Center(child: Text('پوشه یا زیرپوشه‌ای پیدا نشد.'))
+                : ListView.builder(
+                    itemCount: folders.length,
+                    itemBuilder: (context, index) {
+                      final folder = folders[index];
+                      final uri = folder['uri']!;
+                      final relativePath = folder['relativePath'] ?? '';
+                      final depth = relativePath
+                          .split('/')
+                          .where((part) => part.isNotEmpty)
+                          .length;
+                      return CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsetsDirectional.only(
+                          start: depth * 14.0,
+                          end: 4,
+                        ),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        secondary: Icon(
+                          depth == 0
+                              ? Icons.folder
+                              : Icons.subdirectory_arrow_right,
+                        ),
+                        title: Text(
+                          folder['name'] ?? 'پوشه',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: relativePath.isEmpty
+                            ? const Text('پوشه اصلی انتخاب‌شده')
+                            : Text(
+                                relativePath,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                        value: selectedUris.contains(uri),
+                        onChanged: (checked) => setDialogState(() {
+                          if (checked == true) {
+                            selectedUris.add(uri);
+                          } else {
+                            selectedUris.remove(uri);
+                          }
+                        }),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: selectedUris.isEmpty
+                  ? null
+                  : () => Navigator.pop(
+                        dialogContext,
+                        folders
+                            .where((folder) => selectedUris.contains(folder['uri']))
+                            .map((folder) => Map<String, String>.from(folder))
+                            .toList(),
+                      ),
+              child: Text('افزودن ${selectedUris.length} پوشه'),
             ),
           ],
         ),
