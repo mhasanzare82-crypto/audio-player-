@@ -3670,8 +3670,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     ),
                   ),
                   const SizedBox(height: 7),
-                  Row(
-                    children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                       IconButton(
                         tooltip: 'ثبت نشانک در زمان فعلی',
                         onPressed: track == null ? null : _addBookmark,
@@ -3722,6 +3725,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                               ? colors.error
                               : colors.onSurfaceVariant,
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'پرش تصادفی فایل و زمان',
+                        onPressed: track == null || _randomJumpInProgress
+                            ? null
+                            : _randomJump,
+                        icon: const Icon(Icons.casino_outlined),
                       ),
                       IconButton(
                         tooltip: 'پخش هوشمند',
@@ -3806,7 +3816,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           color: _showFloatingMixerPanel ? colors.primary : null,
                         ),
                       ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -3979,13 +3990,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     onPressed: track == null ? null : _toggleShuffle,
                     color: _shuffle ? colors.primary : colors.onSurfaceVariant,
                     icon: const Icon(Icons.shuffle, size: 27),
-                  ),
-                  IconButton(
-                    tooltip: 'پرش تصادفی فایل و زمان',
-                    onPressed: track == null || _randomJumpInProgress
-                        ? null
-                        : _randomJump,
-                    icon: const Icon(Icons.casino_outlined, size: 27),
                   ),
                   IconButton(
                     tooltip: '۱۵ ثانیه عقب',
