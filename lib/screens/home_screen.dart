@@ -98,6 +98,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late final TabController _tabController;
   Timer? _lyricsHoldTimer;
   Timer? _themeHoldTimer;
+  Timer? _seekHoldTimer;
+  bool _seekHoldTriggered = false;
+  int _seekStepSeconds = 10;
+  static const String _seekStepPreferenceKey = 'player_seek_step_seconds_v1';
   Timer? _messageTimer;
   int _messageGeneration = 0;
   bool _themeLongPressTriggered = false;
@@ -201,6 +205,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _crossfadePosition = savedCrossfade.clamp(0.0, 1.0).toDouble();
       final savedMasterOutput = preferences.getDouble('master_output_volume_v1') ?? 1.0;
       _masterOutputVolume = savedMasterOutput.clamp(0.0, 1.0).toDouble();
+      final savedSeekStep = preferences.getInt(_seekStepPreferenceKey) ?? 10;
+      _seekStepSeconds = const [10, 20, 30, 60].contains(savedSeekStep)
+          ? savedSeekStep
+          : 10;
       await _applySmartEffectiveVolume();
       for (final key in preferences.getKeys().where(
         (key) => key.startsWith('volume_ranges_v1_'),
@@ -2012,6 +2020,103 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     await _player.seek(bounded);
   }
 
+  Future<void> _showSeekStepMenu(BuildContext buttonContext) async {
+    if (!mounted || !buttonContext.mounted) return;
+    final renderObject = buttonContext.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+
+    final offset = renderObject.localToGlobal(Offset.zero);
+    final size = renderObject.size;
+    final screenSize = MediaQuery.sizeOf(buttonContext);
+    final selected = await showMenu<int>(
+      context: buttonContext,
+      position: RelativeRect.fromLTRB(
+        offset.dx,
+        offset.dy,
+        screenSize.width - offset.dx - size.width,
+        screenSize.height - offset.dy - size.height,
+      ),
+      initialValue: _seekStepSeconds,
+      items: const [
+        PopupMenuItem<int>(value: 10, child: Text('۱۰ ثانیه')),
+        PopupMenuItem<int>(value: 20, child: Text('۲۰ ثانیه')),
+        PopupMenuItem<int>(value: 30, child: Text('۳۰ ثانیه')),
+        PopupMenuItem<int>(value: 60, child: Text('۶۰ ثانیه')),
+      ],
+    );
+
+    if (selected == null || !mounted ||
+        !const [10, 20, 30, 60].contains(selected)) {
+      return;
+    }
+
+    setState(() => _seekStepSeconds = selected);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setInt(_seekStepPreferenceKey, selected);
+  }
+
+  Widget _buildSeekStepButton({
+    required bool forward,
+    required bool enabled,
+    required ColorScheme colors,
+  }) {
+    final icon = forward
+        ? Icons.fast_forward_rounded
+        : Icons.fast_rewind_rounded;
+    final tooltip =
+        '$_seekStepSeconds ثانیه ${forward ? 'جلو' : 'عقب'}؛ برای تغییر گام ۲ ثانیه نگه‌دار';
+
+    if (!enabled) {
+      return IconButton(
+        tooltip: tooltip,
+        onPressed: null,
+        icon: Icon(icon, size: 27),
+      );
+    }
+
+    return Builder(
+      builder: (buttonContext) => Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTapDown: (_) {
+              _seekHoldTimer?.cancel();
+              _seekHoldTriggered = false;
+              _seekHoldTimer = Timer(const Duration(seconds: 2), () {
+                if (!mounted || !buttonContext.mounted) return;
+                _seekHoldTriggered = true;
+                unawaited(_showSeekStepMenu(buttonContext));
+              });
+            },
+            onTapUp: (_) => _seekHoldTimer?.cancel(),
+            onTapCancel: () => _seekHoldTimer?.cancel(),
+            onTap: () {
+              _seekHoldTimer?.cancel();
+              if (_seekHoldTriggered) {
+                _seekHoldTriggered = false;
+                return;
+              }
+              unawaited(
+                _seekRelative(forward ? _seekStepSeconds : -_seekStepSeconds),
+              );
+            },
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(
+                icon,
+                size: 27,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<Duration?> _loadLibraryTrackDuration(String path) async {
     final probe = AudioPlayer();
     try {
@@ -2299,6 +2404,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void dispose() {
     _lyricsHoldTimer?.cancel();
     _themeHoldTimer?.cancel();
+    _seekHoldTimer?.cancel();
     _messageTimer?.cancel();
     _fullTrackBookmarkHoldTimer?.cancel();
     unawaited(MixerNotificationService.hide());
@@ -4081,10 +4187,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     color: _shuffle ? colors.primary : colors.onSurfaceVariant,
                     icon: const Icon(Icons.shuffle, size: 27),
                   ),
-                  IconButton(
-                    tooltip: '۱۵ ثانیه عقب',
-                    onPressed: track == null ? null : () => _seekRelative(-15),
-                    icon: const Icon(Icons.replay_10, size: 27),
+                  _buildSeekStepButton(
+                    forward: false,
+                    enabled: track != null,
+                    colors: colors,
                   ),
                   IconButton(
                     tooltip: 'قبلی',
@@ -4136,10 +4242,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     onPressed: track == null ? null : _player.seekToNext,
                     icon: const Icon(Icons.skip_next_rounded, size: 32),
                   ),
-                  IconButton(
-                    tooltip: '۱۵ ثانیه جلو',
-                    onPressed: track == null ? null : () => _seekRelative(15),
-                    icon: const Icon(Icons.forward_10, size: 27),
+                  _buildSeekStepButton(
+                    forward: true,
+                    enabled: track != null,
+                    colors: colors,
                   ),
                   IconButton(
                     tooltip: 'حالت تکرار',
