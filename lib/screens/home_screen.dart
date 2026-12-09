@@ -3135,6 +3135,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         builder: (_) => ColorSettingsScreen(
           initialColors: widget.colorOverrides,
           isDark: widget.isDark,
+          themeId: widget.themeId,
           onColorsChanged: widget.onColorOverridesChanged,
         ),
       ),
