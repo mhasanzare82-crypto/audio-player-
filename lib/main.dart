@@ -95,6 +95,11 @@ class _AudioPlayerAppState extends State<AudioPlayerApp> {
       onTertiary: AppColorPalette.color(_colorOverrides, isDark, 'onTertiary', themeId: _selectedTheme),
       onError: AppColorPalette.color(_colorOverrides, isDark, 'onError', themeId: _selectedTheme),
       surface: AppColorPalette.color(_colorOverrides, isDark, 'surface', themeId: _selectedTheme),
+      surfaceContainerLowest: AppColorPalette.color(_colorOverrides, isDark, 'card', themeId: _selectedTheme),
+      surfaceContainerLow: AppColorPalette.color(_colorOverrides, isDark, 'background', themeId: _selectedTheme),
+      surfaceContainer: AppColorPalette.color(_colorOverrides, isDark, 'surface', themeId: _selectedTheme),
+      surfaceContainerHigh: AppColorPalette.color(_colorOverrides, isDark, 'card', themeId: _selectedTheme),
+      surfaceContainerHighest: AppColorPalette.color(_colorOverrides, isDark, 'input', themeId: _selectedTheme),
       onSurface: AppColorPalette.color(_colorOverrides, isDark, 'text', themeId: _selectedTheme),
       onSurfaceVariant:
           AppColorPalette.color(_colorOverrides, isDark, 'secondaryText', themeId: _selectedTheme),
