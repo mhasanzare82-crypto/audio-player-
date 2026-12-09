@@ -22,7 +22,7 @@ import '../services/scheduled_playback_service.dart';
 import 'volume_automation_screen.dart';
 import 'color_settings_screen.dart';
 import 'radio_screen.dart';
-import '../services/mixer_notification_service.dart';
+import '../services/main_player_notification_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -151,10 +151,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
     });
     _configureAudioSession();
-    MixerNotificationService.setOpenPanelHandler(() {
-      if (mounted) setState(() => _showFloatingMixerPanel = true);
-    });
-    unawaited(MixerNotificationService.show());
+    MainPlayerNotificationService.configure(_handleMainPlayerNotificationAction);
+    unawaited(MainPlayerNotificationService.show());
 
     _player.positionStream.listen((position) {
       unawaited(_applyEffectiveVolume(position: position));
@@ -775,6 +773,45 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     } else {
       await _player.play();
       await _syncCrossfadePlayback();
+    }
+  }
+
+  Future<void> _handleMainPlayerNotificationAction(String action) async {
+    try {
+      switch (action) {
+        case 'play':
+          if (_player.processingState == ProcessingState.idle &&
+              _tracks.isNotEmpty) {
+            await _playTrack(_currentIndex >= 0 ? _currentIndex : 0);
+          } else {
+            _mainPausedByCrossfade = false;
+            await _player.play();
+            await _syncCrossfadePlayback();
+          }
+          break;
+        case 'pause':
+          _mainPausedByCrossfade = false;
+          await _player.pause();
+          break;
+        case 'previous':
+          await _player.seekToPrevious();
+          break;
+        case 'next':
+          await _player.seekToNext();
+          break;
+        case 'stop':
+          _mainPausedByCrossfade = false;
+          await _player.stop();
+          break;
+        case 'close':
+          _mainPausedByCrossfade = false;
+          await _player.stop();
+          await MainPlayerNotificationService.hide();
+          await MainPlayerNotificationService.closeApp();
+          break;
+      }
+    } catch (error) {
+      debugPrint('Main player notification action failed: $error');
     }
   }
 
@@ -2416,8 +2453,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _seekHoldTimer?.cancel();
     _messageTimer?.cancel();
     _fullTrackBookmarkHoldTimer?.cancel();
-    unawaited(MixerNotificationService.hide());
-    MixerNotificationService.clearOpenPanelHandler();
+    unawaited(MainPlayerNotificationService.hide());
     _lyricsMarqueeController.dispose();
     _smartTopicMarqueeController.dispose();
     _tabController.dispose();
