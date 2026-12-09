@@ -80,6 +80,10 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        intent?.action?.takeIf { it.startsWith("MAIN_PLAYER_") }?.let { action ->
+            pendingPlayerAction = action.removePrefix("MAIN_PLAYER_").lowercase()
+            intent?.action = null
+        }
         playerNotificationChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "ready" -> {
@@ -210,6 +214,7 @@ class MainActivity : FlutterActivity() {
         }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
+            manager.deleteNotificationChannel("audio_mixer_controls")
             manager.createNotificationChannel(
                 NotificationChannel(
                     playerNotificationChannelId,
