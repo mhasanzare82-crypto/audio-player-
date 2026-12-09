@@ -32,14 +32,18 @@ class AppColorPalette {
     (id: 'error', title: 'خطا و هشدارهای منفی', group: 'متن و جزئیات'),
   ];
 
+  static final Map<String, Map<String, int>> _defaultsCache = {};
+
   static Map<String, int> defaults(bool isDark, {String themeId = 'teal'}) {
-    final brightness = isDark ? Brightness.dark : Brightness.light;
-    final seed = themeSeeds[themeId] ?? themeSeeds['teal']!;
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-    );
-    return <String, int>{
+    final cacheKey = '${isDark ? 'dark' : 'light'}_$themeId';
+    return _defaultsCache.putIfAbsent(cacheKey, () {
+      final brightness = isDark ? Brightness.dark : Brightness.light;
+      final seed = themeSeeds[themeId] ?? themeSeeds['teal']!;
+      final scheme = ColorScheme.fromSeed(
+        seedColor: seed,
+        brightness: brightness,
+      );
+      return Map<String, int>.unmodifiable(<String, int>{
       'primary': scheme.primary.toARGB32(),
       'secondary': scheme.secondary.toARGB32(),
       'tertiary': scheme.tertiary.toARGB32(),
@@ -63,7 +67,8 @@ class AppColorPalette {
       'secondaryText': scheme.onSurfaceVariant.toARGB32(),
       'outline': scheme.outline.toARGB32(),
       'error': scheme.error.toARGB32(),
-    };
+      });
+    });
   }
 
   static String storageKey(bool isDark, String colorId) =>
