@@ -24,16 +24,6 @@ class _AudioPlayerAppState extends State<AudioPlayerApp> {
   String _selectedTheme = 'teal';
   Map<String, int> _colorOverrides = <String, int>{};
 
-  static const Map<String, Color> _themeSeeds = {
-    'teal': Color(0xFF16A6A0),
-    'blue': Color(0xFF2878D0),
-    'purple': Color(0xFF8764D8),
-    'green': Color(0xFF39865A),
-    'amber': Color(0xFFD28A22),
-    'rose': Color(0xFFC65D78),
-    'slate': Color(0xFF718096),
-  };
-
   @override
   void initState() {
     super.initState();
@@ -54,7 +44,7 @@ class _AudioPlayerAppState extends State<AudioPlayerApp> {
     if (!mounted) return;
     setState(() {
       _isDark = prefs.getBool('is_dark_theme') ?? true;
-      _selectedTheme = _themeSeeds.containsKey(
+      _selectedTheme = AppColorPalette.themeSeeds.containsKey(
         prefs.getString('selected_theme_v1'),
       )
           ? prefs.getString('selected_theme_v1')!
@@ -86,46 +76,51 @@ class _AudioPlayerAppState extends State<AudioPlayerApp> {
 
   ThemeData _theme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final primary = AppColorPalette.color(_colorOverrides, isDark, 'primary');
+    final primary = AppColorPalette.color(
+      _colorOverrides,
+      isDark,
+      'primary',
+      themeId: _selectedTheme,
+    );
     final baseScheme = ColorScheme.fromSeed(
       seedColor: primary,
       brightness: brightness,
     );
     final scheme = baseScheme.copyWith(
       primary: primary,
-      secondary: AppColorPalette.color(_colorOverrides, isDark, 'secondary'),
-      tertiary: AppColorPalette.color(_colorOverrides, isDark, 'tertiary'),
-      surface: AppColorPalette.color(_colorOverrides, isDark, 'surface'),
-      onSurface: AppColorPalette.color(_colorOverrides, isDark, 'text'),
+      secondary: AppColorPalette.color(_colorOverrides, isDark, 'secondary', themeId: _selectedTheme),
+      tertiary: AppColorPalette.color(_colorOverrides, isDark, 'tertiary', themeId: _selectedTheme),
+      surface: AppColorPalette.color(_colorOverrides, isDark, 'surface', themeId: _selectedTheme),
+      onSurface: AppColorPalette.color(_colorOverrides, isDark, 'text', themeId: _selectedTheme),
       onSurfaceVariant:
-          AppColorPalette.color(_colorOverrides, isDark, 'secondaryText'),
-      outline: AppColorPalette.color(_colorOverrides, isDark, 'outline'),
+          AppColorPalette.color(_colorOverrides, isDark, 'secondaryText', themeId: _selectedTheme),
+      outline: AppColorPalette.color(_colorOverrides, isDark, 'outline', themeId: _selectedTheme),
       outlineVariant:
-          AppColorPalette.color(_colorOverrides, isDark, 'outline'),
-      error: AppColorPalette.color(_colorOverrides, isDark, 'error'),
+          AppColorPalette.color(_colorOverrides, isDark, 'outline', themeId: _selectedTheme),
+      error: AppColorPalette.color(_colorOverrides, isDark, 'error', themeId: _selectedTheme),
     );
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor:
-          AppColorPalette.color(_colorOverrides, isDark, 'background'),
+          AppColorPalette.color(_colorOverrides, isDark, 'background', themeId: _selectedTheme),
       appBarTheme: AppBarTheme(
         backgroundColor:
-            AppColorPalette.color(_colorOverrides, isDark, 'appBar'),
+            AppColorPalette.color(_colorOverrides, isDark, 'appBar', themeId: _selectedTheme),
         centerTitle: true,
         elevation: 0,
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: AppColorPalette.color(_colorOverrides, isDark, 'card'),
+        color: AppColorPalette.color(_colorOverrides, isDark, 'card', themeId: _selectedTheme),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColorPalette.color(_colorOverrides, isDark, 'input'),
+        fillColor: AppColorPalette.color(_colorOverrides, isDark, 'input', themeId: _selectedTheme),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
