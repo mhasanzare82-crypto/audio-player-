@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [feature/folder-recursive-scan, feature/random-jump-selected-folder, main, ui/compact-bottom-navigation, feature/player-toolbar-utilities, feature/library-content-list, feature/floating-audio-mixer-controls, fix/full-track-bookmarks-smart-player, feature/consolidated-library-mixer-bookmarks, feature/persistent-library-smart-toolbar, feature/settings-toolbar-menu]
+    branches: [feature/folder-recursive-scan, feature/random-jump-selected-folder, main, ui/compact-bottom-navigation, feature/player-toolbar-utilities, feature/library-content-list, feature/floating-audio-mixer-controls, fix/full-track-bookmarks-smart-player, feature/consolidated-library-mixer-bookmarks, feature/persistent-library-smart-toolbar, feature/settings-toolbar-menu, feature/custom-color-settings]
   workflow_dispatch:
 
 permissions:
