@@ -1766,10 +1766,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (selectedFolders == null || selectedFolders.isEmpty || !mounted) return;
 
       _showMessage('در حال افزودن فایل‌های پوشه به پلی‌لیست...');
-      final existingPaths = <String>{
-        ..._tracks.map((track) => track.path),
-        ...playlist.trackPaths,
-      };
+      final playlistPaths = <String>{...playlist.trackPaths};
+      final libraryPaths = <String>{..._tracks.map((track) => track.path)};
       final addedTracks = <AudioTrack>[];
       final addedPaths = <String>[];
       var discovered = 0;
@@ -1781,7 +1779,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         discovered += found.length;
         for (final item in found) {
           final uri = item['uri'];
-          if (uri == null || uri.isEmpty || !existingPaths.add(uri)) continue;
+          if (uri == null || uri.isEmpty || !playlistPaths.add(uri)) continue;
+          addedPaths.add(uri);
+          if (!libraryPaths.add(uri)) continue;
           final name = item['name'] ?? 'فایل صوتی';
           final dotIndex = name.lastIndexOf('.');
           final title = dotIndex > 0 ? name.substring(0, dotIndex) : name;
@@ -1792,7 +1792,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             folderUri: folderUri,
             relativeFolderPath: item['relativePath'] ?? '',
           ));
-          addedPaths.add(uri);
         }
       }
 
