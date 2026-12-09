@@ -119,6 +119,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _smartQueueReady = false;
   final List<AudioBookmark> _smartQueueBookmarks = [];
   late final AnimationController _smartTopicMarqueeController;
+  late final AnimationController _lyricsMarqueeController;
+  double _lyricsMarqueeSpeed = 1.0;
   String? _expandedPlaylistId;
   static const String _favoritesPlaylistId = 'audio_player_favorites_v1';
   static const String _favoritesPlaylistName = 'علاقه‌مندی‌ها';
@@ -136,6 +138,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(seconds: 10),
     )..repeat();
+    _lyricsMarqueeController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 20),
+    );
+    _player.playerStateStream.listen((state) {
+      if (!mounted) return;
+      if (state.playing && !_lyricsMarqueeController.isAnimating) {
+        _lyricsMarqueeController.repeat();
+      } else if (!state.playing && _lyricsMarqueeController.isAnimating) {
+        _lyricsMarqueeController.stop(canceled: false);
+      }
+    });
     _configureAudioSession();
     MixerNotificationService.setOpenPanelHandler(() {
       if (mounted) setState(() => _showFloatingMixerPanel = true);
@@ -205,6 +219,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _crossfadePosition = savedCrossfade.clamp(0.0, 1.0).toDouble();
       final savedMasterOutput = preferences.getDouble('master_output_volume_v1') ?? 1.0;
       _masterOutputVolume = savedMasterOutput.clamp(0.0, 1.0).toDouble();
+      final savedMarqueeSpeed = preferences.getDouble('lyrics_marquee_speed_v1') ?? 1.0;
+      _lyricsMarqueeSpeed = savedMarqueeSpeed.clamp(0.5, 3.0).toDouble();
+      _lyricsMarqueeController.duration = Duration(
+        milliseconds: (20000 / _lyricsMarqueeSpeed).round(),
+      );
       final savedSeekStep = preferences.getInt(_seekStepPreferenceKey) ?? 10;
       _seekStepSeconds = const [10, 20, 30, 60].contains(savedSeekStep)
           ? savedSeekStep
@@ -2318,6 +2337,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _fullTrackBookmarkHoldTimer?.cancel();
     unawaited(MixerNotificationService.hide());
     MixerNotificationService.clearOpenPanelHandler();
+    _lyricsMarqueeController.dispose();
     _smartTopicMarqueeController.dispose();
     _tabController.dispose();
     _player.dispose();
@@ -2334,6 +2354,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             Column(
               children: [
                 _buildPlayerToolbar(colors),
+                _buildLyricsMarqueeBar(colors),
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
@@ -3291,6 +3312,125 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+
+  Future<void> _showLyricsMarqueeSettings() async {
+    var draftSpeed = _lyricsMarqueeSpeed;
+    final selected = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, updateDialog) => AlertDialog(
+          title: const Text('سرعت حرکت متن آهنگ'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${draftSpeed.toStringAsFixed(1)} برابر'),
+              Slider(
+                value: draftSpeed,
+                min: 0.5,
+                max: 3.0,
+                divisions: 10,
+                label: '${draftSpeed.toStringAsFixed(1)}x',
+                onChanged: (value) => updateDialog(() => draftSpeed = value),
+              ),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [Text('آهسته'), Text('سریع')],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, draftSpeed),
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _lyricsMarqueeSpeed = selected;
+      _lyricsMarqueeController.duration = Duration(
+        milliseconds: (20000 / selected).round(),
+      );
+    });
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setDouble('lyrics_marquee_speed_v1', selected);
+    if (_player.playing) _lyricsMarqueeController.repeat();
+  }
+
+  Widget _buildLyricsMarqueeBar(ColorScheme colors) {
+    final track = _currentTrack;
+    final rawLyrics = track == null ? '' : (_lyrics[track.path] ?? '').trim();
+    final marqueeText = rawLyrics.isEmpty
+        ? (track?.title ?? 'متن آهنگ در این نوار نمایش داده می‌شود')
+        : rawLyrics.replaceAll(RegExp(r'\\s*\\n+\\s*'), '     •     ');
+    return Container(
+      height: 42,
+      color: colors.surfaceContainerLow,
+      padding: const EdgeInsetsDirectional.only(start: 10, end: 4),
+      child: Row(
+        children: [
+          Icon(Icons.lyrics_rounded, size: 18, color: colors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ClipRect(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w500,
+                  );
+                  final painter = TextPainter(
+                    text: TextSpan(text: marqueeText, style: textStyle),
+                    textDirection: TextDirection.ltr,
+                    maxLines: 1,
+                  )..layout();
+                  final textWidth = painter.width;
+                  final travel = constraints.maxWidth + textWidth + 24;
+                  return AnimatedBuilder(
+                    animation: _lyricsMarqueeController,
+                    builder: (context, child) => Transform.translate(
+                      offset: Offset(
+                        constraints.maxWidth -
+                            (_lyricsMarqueeController.value * travel),
+                        0,
+                      ),
+                      child: child,
+                    ),
+                    child: SizedBox(
+                      width: textWidth + 24,
+                      child: Text(
+                        marqueeText,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
+                        textDirection: TextDirection.ltr,
+                        style: textStyle,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'تنظیم سرعت حرکت متن',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
+            onPressed: _showLyricsMarqueeSettings,
+            icon: const Icon(Icons.settings_rounded, size: 18),
+          ),
+        ],
       ),
     );
   }
