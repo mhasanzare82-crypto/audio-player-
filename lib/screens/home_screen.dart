@@ -242,39 +242,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
       }
 
-      // Re-scan the persisted SAF folders on startup. The native scanner copies
-      // each discovered audio file into app-private storage using a stable URI hash.
-      final importedBySource = <String, Map<String, String>>{};
-      for (final folder in savedFolders) {
-        final folderUri = folder['uri'];
-        if (folderUri == null || folderUri.isEmpty) continue;
-        try {
-          final imported = await _folderService.scanFolders([folderUri]);
-          for (final item in imported) {
-            final sourceUri = item['sourceUri'];
-            final localPath = item['uri'];
-            if (sourceUri == null ||
-                sourceUri.isEmpty ||
-                localPath == null ||
-                localPath.isEmpty) {
-              continue;
-            }
-            importedBySource[sourceUri] = item;
-            _trackFolderUris[localPath] = folderUri;
-          }
-        } catch (error) {
-          debugPrint('Saved folder could not be refreshed ($folderUri): $error');
-        }
-      }
-      final pathRemap = <String, String>{
-        for (final entry in importedBySource.entries)
-          entry.key: entry.value['uri']!,
-      };
-      for (final entry in pathRemap.entries) {
-        final folderUri = _trackFolderUris.remove(entry.key);
-        if (folderUri != null) _trackFolderUris[entry.value] = folderUri;
-      }
-
+      // Restore the saved library without scanning selected folders.
+      // Folder scanning is performed only after the user explicitly presses Scan.
       final lyrics = await _store.loadLyrics();
       final savedBookmarks = await _store.loadBookmarks();
       final savedPlaylists = await _store.loadPlaylists();
@@ -282,62 +251,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _smartOrderMode = preferences.getString('smart_order_mode_v1') ?? 'sequential';
       _selectedSmartTopic = preferences.getString('smart_selected_topic_v1');
 
-      final importedByLocalPath = <String, Map<String, String>>{
-        for (final item in importedBySource.values)
-          if (item['uri'] != null) item['uri']!: item,
-      };
       final restoredTracks = saved
-          .map((track) {
-            final localPath = pathRemap[track.path] ?? track.path;
-            final imported = importedByLocalPath[localPath];
-            return AudioTrack(
-              path: localPath,
-              title: track.title,
-              folderUri: imported?['folderUri'] ?? track.folderUri,
-              relativeFolderPath:
-                  imported?['relativePath'] ?? track.relativeFolderPath,
-            );
-          })
           .where((track) =>
               track.path.startsWith('content://') || File(track.path).existsSync())
           .toList();
-      final knownPaths = restoredTracks.map((track) => track.path).toSet();
-      for (final item in importedBySource.values) {
-        final localPath = item['uri']!;
-        if (!knownPaths.add(localPath)) continue;
-        final name = item['name'] ?? 'فایل صوتی';
-        final dotIndex = name.lastIndexOf('.');
-        restoredTracks.add(AudioTrack(
-          path: localPath,
-          title: dotIndex > 0 ? name.substring(0, dotIndex) : name,
-          folderUri: item['folderUri'],
-          relativeFolderPath: item['relativePath'] ?? '',
-        ));
-      }
-
-      final restoredBookmarks = savedBookmarks.map((bookmark) {
-        final newPath = pathRemap[bookmark.audioPath];
-        if (newPath == null) return bookmark;
-        return AudioBookmark(
-          id: bookmark.id,
-          audioPath: newPath,
-          audioTitle: bookmark.audioTitle,
-          positionMs: bookmark.positionMs,
-          endPositionMs: bookmark.endPositionMs,
-          isTopicRange: bookmark.isTopicRange,
-          isFullTrack: bookmark.isFullTrack,
-          createdAt: bookmark.createdAt,
-          title: bookmark.title,
-          topic: bookmark.topic,
-        );
-      }).toList();
-      final restoredPlaylists = savedPlaylists
-          .map((playlist) => playlist.copyWith(
-                trackPaths: playlist.trackPaths
-                    .map((path) => pathRemap[path] ?? path)
-                    .toList(),
-              ))
-          .toList();
+      final restoredPlaylists = savedPlaylists.toList();
       final hadFavoritesPlaylist =
           restoredPlaylists.any((item) => item.id == _favoritesPlaylistId);
       if (!hadFavoritesPlaylist) {
@@ -347,19 +265,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           trackPaths: [],
         ));
       }
-      final restoredLyrics = <String, String>{
-        for (final entry in lyrics.entries)
-          pathRemap[entry.key] ?? entry.key: entry.value,
-      };
 
-      if (pathRemap.isNotEmpty ||
-          restoredTracks.length != saved.length ||
-          importedByLocalPath.isNotEmpty ||
-          !hadFavoritesPlaylist) {
+      if (restoredTracks.length != saved.length || !hadFavoritesPlaylist) {
         await _store.saveTracks(restoredTracks);
-        await _store.saveBookmarks(restoredBookmarks);
         await _store.savePlaylists(restoredPlaylists);
-        await _store.saveLyrics(restoredLyrics);
       }
       await preferences.setString(
         'library_track_folder_uris_v1',
