@@ -20,6 +20,7 @@ import '../services/library_store.dart';
 import '../services/folder_library_service.dart';
 import '../services/scheduled_playback_service.dart';
 import 'volume_automation_screen.dart';
+import 'color_settings_screen.dart';
 import 'radio_screen.dart';
 import '../services/mixer_notification_service.dart';
 
@@ -30,12 +31,16 @@ class HomeScreen extends StatefulWidget {
     required this.themeId,
     required this.onToggleTheme,
     required this.onSelectTheme,
+    required this.colorOverrides,
+    required this.onColorOverridesChanged,
   });
 
   final bool isDark;
   final String themeId;
   final VoidCallback onToggleTheme;
   final ValueChanged<String> onSelectTheme;
+  final Map<String, int> colorOverrides;
+  final ValueChanged<Map<String, int>> onColorOverridesChanged;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -3124,6 +3129,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  Future<void> _openColorSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ColorSettingsScreen(
+          initialColors: widget.colorOverrides,
+          isDark: widget.isDark,
+          onColorsChanged: widget.onColorOverridesChanged,
+        ),
+      ),
+    );
+  }
+
   Future<void> _showSettingsDialog() async {
     await showDialog<void>(
       context: context,
@@ -3172,6 +3189,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   onTap: () {
                     Navigator.pop(dialogContext);
                     _showPresetThemePicker();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.color_lens_rounded),
+                  title: const Text('تنظیمات رنگ'),
+                  subtitle: const Text('شخصی‌سازی رنگ اجزای برنامه با اسلایدر'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _openColorSettings();
                   },
                 ),
                 const Divider(),
