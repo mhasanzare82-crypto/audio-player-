@@ -244,8 +244,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
       // Restore the saved library without scanning selected folders.
       // Folder scanning is performed only after the user explicitly presses Scan.
-      final lyrics = await _store.loadLyrics();
-      final savedBookmarks = await _store.loadBookmarks();
+      final restoredLyrics = await _store.loadLyrics();
+      final restoredBookmarks = await _store.loadBookmarks();
       final savedPlaylists = await _store.loadPlaylists();
       _smartTopicMode = preferences.getString('smart_topic_mode_v1') ?? 'manual';
       _smartOrderMode = preferences.getString('smart_order_mode_v1') ?? 'sequential';
