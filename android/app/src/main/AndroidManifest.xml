@@ -34,6 +34,10 @@
             </intent-filter>
         </activity>
         <receiver
+            android:name=".MainPlayerNotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+        <receiver
             android:name=".MainPlayerNotificationDismissReceiver"
             android:enabled="true"
             android:exported="false" />

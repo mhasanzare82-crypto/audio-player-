@@ -23,6 +23,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        const val ACTION_DISPATCH_NOTIFICATION_ACTION = "com.mhasanzare82.audioplayer.DISPATCH_NOTIFICATION_ACTION"
+        const val EXTRA_NOTIFICATION_ACTION = "notification_action"
+    }
+
     private val channelName = "com.mhasanzare82.audioplayer/folder_library"
     private val requestFolder = 4107
     private val requestProjection = 4108
@@ -37,6 +42,13 @@ class MainActivity : FlutterActivity() {
     private val playerNotificationChannelId = "main_player_controls"
     private val notificationPermissionRequest = 7403
     private var stopReceiverRegistered = false
+    private var notificationActionReceiverRegistered = false
+    private val notificationActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val action = intent.getStringExtra(MainActivity.EXTRA_NOTIFICATION_ACTION) ?: return
+            dispatchMainPlayerAction(action.lowercase())
+        }
+    }
     private var notificationVolumeReceiverRegistered = false
     private val notificationVolumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -150,6 +162,16 @@ class MainActivity : FlutterActivity() {
                 result.error("SCHEDULE_FAILED", error.message, null)
             }
         }
+        if (!notificationActionReceiverRegistered) {
+            val actionFilter = IntentFilter(ACTION_DISPATCH_NOTIFICATION_ACTION)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(notificationActionReceiver, actionFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(notificationActionReceiver, actionFilter)
+            }
+            notificationActionReceiverRegistered = true
+        }
         if (!notificationVolumeReceiverRegistered) {
             val volumeFilter = IntentFilter(NotificationVolumeActivity.ACTION_VOLUME_CHANGED)
             if (Build.VERSION.SDK_INT >= 33) {
@@ -251,11 +273,9 @@ class MainActivity : FlutterActivity() {
         val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
         fun actionIntent(action: String, requestCode: Int): PendingIntent {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                this.action = "MAIN_PLAYER_$action"
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            return PendingIntent.getActivity(this, requestCode, intent, pendingFlags)
+            val intent = Intent(this, MainPlayerNotificationActionReceiver::class.java)
+                .putExtra(MainPlayerNotificationActionReceiver.EXTRA_ACTION, action)
+            return PendingIntent.getBroadcast(this, requestCode, intent, pendingFlags)
         }
         fun dismissIntent(): PendingIntent {
             val intent = Intent(this, MainPlayerNotificationDismissReceiver::class.java)
@@ -327,6 +347,10 @@ class MainActivity : FlutterActivity() {
         if (notificationVolumeReceiverRegistered) {
             unregisterReceiver(notificationVolumeReceiver)
             notificationVolumeReceiverRegistered = false
+        }
+        if (notificationActionReceiverRegistered) {
+            unregisterReceiver(notificationActionReceiver)
+            notificationActionReceiverRegistered = false
         }
         super.onDestroy()
     }
