@@ -7,11 +7,13 @@ class ColorSettingsScreen extends StatefulWidget {
     super.key,
     required this.initialColors,
     required this.isDark,
+    required this.themeId,
     required this.onColorsChanged,
   });
 
   final Map<String, int> initialColors;
   final bool isDark;
+  final String themeId;
   final ValueChanged<Map<String, int>> onColorsChanged;
 
   @override
@@ -30,7 +32,7 @@ class _ColorSettingsScreenState extends State<ColorSettingsScreen> {
   }
 
   Color _currentColor(String id) =>
-      AppColorPalette.color(_colors, _isDark, id);
+      AppColorPalette.color(_colors, _isDark, id, themeId: widget.themeId);
 
   void _updateColor(String id, HSVColor hsv) {
     final next = Map<String, int>.from(_colors)
@@ -214,7 +216,7 @@ class _SliderRow extends StatelessWidget {
         SizedBox(width: 62, child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
         Expanded(
           child: Slider(
-            value: value.clamp(min, max),
+            value: value.clamp(min, max).toDouble(),
             min: min,
             max: max,
             divisions: divisions,
