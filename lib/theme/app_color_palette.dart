@@ -3,6 +3,16 @@ import 'package:flutter/material.dart';
 class AppColorPalette {
   static const String preferenceKey = 'app_color_palette_v1';
 
+  static const Map<String, Color> themeSeeds = {
+    'teal': Color(0xFF16A6A0),
+    'blue': Color(0xFF2878D0),
+    'purple': Color(0xFF8764D8),
+    'green': Color(0xFF39865A),
+    'amber': Color(0xFFD28A22),
+    'rose': Color(0xFFC65D78),
+    'slate': Color(0xFF718096),
+  };
+
   static const List<({String id, String title, String group})> settings = [
     (id: 'primary', title: 'رنگ اصلی', group: 'رنگ‌های اصلی'),
     (id: 'secondary', title: 'رنگ فرعی', group: 'رنگ‌های اصلی'),
@@ -18,38 +28,35 @@ class AppColorPalette {
     (id: 'error', title: 'خطا و هشدارهای منفی', group: 'متن و جزئیات'),
   ];
 
-  static const Map<String, int> _darkDefaults = {
-    'primary': 0xFF16A6A0,
-    'secondary': 0xFF80CBC4,
-    'tertiary': 0xFFB39DDB,
-    'background': 0xFF101820,
-    'appBar': 0xFF18232C,
-    'surface': 0xFF1B2731,
-    'card': 0xFF202E39,
-    'input': 0xFF293844,
-    'text': 0xFFE7EDF2,
-    'secondaryText': 0xFFABB8C3,
-    'outline': 0xFF596975,
-    'error': 0xFFCF6679,
-  };
-
-  static const Map<String, int> _lightDefaults = {
-    'primary': 0xFF087F79,
-    'secondary': 0xFF356B67,
-    'tertiary': 0xFF6750A4,
-    'background': 0xFFF4F7F9,
-    'appBar': 0xFFF7FAFC,
-    'surface': 0xFFFFFFFF,
-    'card': 0xFFFFFFFF,
-    'input': 0xFFEDF2F6,
-    'text': 0xFF17212B,
-    'secondaryText': 0xFF596773,
-    'outline': 0xFF778590,
-    'error': 0xFFB3261E,
-  };
-
-  static Map<String, int> defaults(bool isDark) =>
-      Map<String, int>.unmodifiable(isDark ? _darkDefaults : _lightDefaults);
+  static Map<String, int> defaults(bool isDark, {String themeId = 'teal'}) {
+    final brightness = isDark ? Brightness.dark : Brightness.light;
+    final seed = themeSeeds[themeId] ?? themeSeeds['teal']!;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+    );
+    return <String, int>{
+      'primary': scheme.primary.toARGB32(),
+      'secondary': scheme.secondary.toARGB32(),
+      'tertiary': scheme.tertiary.toARGB32(),
+      'background': (isDark
+              ? Color.alphaBlend(
+                  const Color(0xFF101820).withValues(alpha: 0.88),
+                  scheme.surface,
+                )
+              : scheme.surface)
+          .toARGB32(),
+      'appBar': scheme.surface.toARGB32(),
+      'surface': scheme.surface.toARGB32(),
+      'card': (isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest)
+          .toARGB32(),
+      'input': scheme.surfaceContainerHighest.toARGB32(),
+      'text': scheme.onSurface.toARGB32(),
+      'secondaryText': scheme.onSurfaceVariant.toARGB32(),
+      'outline': scheme.outline.toARGB32(),
+      'error': scheme.error.toARGB32(),
+    };
+  }
 
   static String storageKey(bool isDark, String colorId) =>
       '${isDark ? 'dark' : 'light'}_$colorId';
@@ -57,9 +64,10 @@ class AppColorPalette {
   static Color color(
     Map<String, int> values,
     bool isDark,
-    String colorId,
-  ) {
-    final fallback = (isDark ? _darkDefaults : _lightDefaults)[colorId]!;
+    String colorId, {
+    String themeId = 'teal',
+  }) {
+    final fallback = defaults(isDark, themeId: themeId)[colorId]!;
     return Color(values[storageKey(isDark, colorId)] ?? fallback);
   }
 
