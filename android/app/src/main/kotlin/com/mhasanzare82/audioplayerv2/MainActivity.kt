@@ -29,11 +29,11 @@ class MainActivity : FlutterActivity() {
     private var pendingRecordingResult: MethodChannel.Result? = null
     private var pendingFolderResult: MethodChannel.Result? = null
     private var scheduleChannel: MethodChannel? = null
-    private var mixerChannel: MethodChannel? = null
-    private var pendingMixerOpen = false
-    private var mixerDartReady = false
-    private val mixerNotificationId = 7402
-    private val mixerNotificationChannelId = "audio_mixer_controls"
+    private var playerNotificationChannel: MethodChannel? = null
+    private var pendingPlayerAction: String? = null
+    private var playerNotificationDartReady = false
+    private val playerNotificationId = 7402
+    private val playerNotificationChannelId = "main_player_controls"
     private val notificationPermissionRequest = 7403
     private var stopReceiverRegistered = false
     private val scheduledStopReceiver = object : BroadcastReceiver() {
@@ -48,9 +48,9 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.mhasanzare82.audioplayer/scheduled_playback"
         )
-        mixerChannel = MethodChannel(
+        playerNotificationChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.mhasanzare82.audioplayer/mixer_notification"
+            "com.mhasanzare82.audioplayer/main_player_notification"
         )
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -80,31 +80,25 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        mixerChannel?.setMethodCallHandler { call, result ->
+        playerNotificationChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "ready" -> {
-                    mixerDartReady = true
-                    if (pendingMixerOpen) {
-                        pendingMixerOpen = false
-                        mixerChannel?.invokeMethod("openMixerPanel", null)
+                    playerNotificationDartReady = true
+                    pendingPlayerAction?.let { action ->
+                        pendingPlayerAction = null
+                        playerNotificationChannel?.invokeMethod("playerAction", action)
                     }
                     result.success(true)
                 }
-                "show" -> {
-                    showMixerNotification()
-                    result.success(true)
-                }
+                "show" -> { showMainPlayerNotification(); result.success(true) }
                 "hide" -> {
                     (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                        .cancel(mixerNotificationId)
+                        .cancel(playerNotificationId)
                     result.success(true)
                 }
+                "closeApp" -> { finishAndRemoveTask(); result.success(true) }
                 else -> result.notImplemented()
             }
-        }
-        if (intent?.getBooleanExtra("open_mixer_panel", false) == true) {
-            pendingMixerOpen = true
-            intent?.removeExtra("open_mixer_panel")
         }
         scheduleChannel?.setMethodCallHandler { call, result ->
             try {
@@ -192,22 +186,19 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("open_mixer_panel", false)) {
-            intent.removeExtra("open_mixer_panel")
-            dispatchMixerOpen()
+        intent.action?.takeIf { it.startsWith("MAIN_PLAYER_") }?.let { action ->
+            intent.action = null
+            dispatchMainPlayerAction(action.removePrefix("MAIN_PLAYER_").lowercase())
         }
     }
 
-    private fun dispatchMixerOpen() {
-        val channel = mixerChannel
-        if (channel == null || !mixerDartReady) {
-            pendingMixerOpen = true
-        } else {
-            channel.invokeMethod("openMixerPanel", null)
-        }
+    private fun dispatchMainPlayerAction(action: String) {
+        val channel = playerNotificationChannel
+        if (channel == null || !playerNotificationDartReady) pendingPlayerAction = action
+        else channel.invokeMethod("playerAction", action)
     }
 
-    private fun showMixerNotification() {
+    private fun showMainPlayerNotification() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -221,41 +212,42 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    mixerNotificationChannelId,
-                    "کنترل‌های پلیر صوتی",
+                    playerNotificationChannelId,
+                    "کنترل‌های پلیر اصلی",
                     NotificationManager.IMPORTANCE_LOW
-                ).apply { description = "دسترسی سریع به کنترل‌های ترکیب و پخش صدا" }
+                ).apply { description = "کنترل پلیر اصلی از نوار اعلان" }
             )
-        }
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("open_mixer_panel", true)
         }
         val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-        val openPendingIntent = PendingIntent.getActivity(
-            this, mixerNotificationId, openIntent, pendingFlags
-        )
+        fun actionIntent(action: String, requestCode: Int): PendingIntent {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                this.action = "MAIN_PLAYER_$action"
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            return PendingIntent.getActivity(this, requestCode, intent, pendingFlags)
+        }
         val builder = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, mixerNotificationChannelId)
+            Notification.Builder(this, playerNotificationChannelId)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
         val notification = builder
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("پلیر صوتی فعال است")
-            .setContentText("برای نمایش چهار کنترل صدا لمس کن")
-            .setContentIntent(openPendingIntent)
+            .setContentTitle("کنترل پلیر اصلی")
+            .setContentText("پخش و مدیریت فایل صوتی")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(
-                android.R.drawable.ic_menu_manage,
-                "بازکردن کنترل‌ها",
-                openPendingIntent
-            )
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(android.R.drawable.ic_media_previous, "قبلی", actionIntent("PREVIOUS", 7404))
+            .addAction(android.R.drawable.ic_media_play, "پخش", actionIntent("PLAY", 7405))
+            .addAction(android.R.drawable.ic_media_pause, "مکث", actionIntent("PAUSE", 7406))
+            .addAction(android.R.drawable.ic_media_next, "بعدی", actionIntent("NEXT", 7407))
+            .addAction(android.R.drawable.ic_media_pause, "توقف", actionIntent("STOP", 7408))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "بستن برنامه", actionIntent("CLOSE", 7409))
             .build()
-        manager.notify(mixerNotificationId, notification)
+        manager.notify(playerNotificationId, notification)
     }
 
     override fun onRequestPermissionsResult(
@@ -280,7 +272,7 @@ class MainActivity : FlutterActivity() {
         if (requestCode == notificationPermissionRequest &&
             grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         ) {
-            showMixerNotification()
+            showMainPlayerNotification()
         }
     }
 
