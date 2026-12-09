@@ -20,6 +20,7 @@ import '../services/library_store.dart';
 import '../services/folder_library_service.dart';
 import '../services/scheduled_playback_service.dart';
 import 'volume_automation_screen.dart';
+import 'color_settings_screen.dart';
 import 'radio_screen.dart';
 import '../services/mixer_notification_service.dart';
 
@@ -30,12 +31,16 @@ class HomeScreen extends StatefulWidget {
     required this.themeId,
     required this.onToggleTheme,
     required this.onSelectTheme,
+    required this.colorOverrides,
+    required this.onColorOverridesChanged,
   });
 
   final bool isDark;
   final String themeId;
   final VoidCallback onToggleTheme;
   final ValueChanged<String> onSelectTheme;
+  final Map<String, int> colorOverrides;
+  final ValueChanged<Map<String, int>> onColorOverridesChanged;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -93,6 +98,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late final TabController _tabController;
   Timer? _lyricsHoldTimer;
   Timer? _themeHoldTimer;
+  Timer? _seekHoldTimer;
+  bool _seekHoldTriggered = false;
+  int _seekStepSeconds = 10;
+  static const String _seekStepPreferenceKey = 'player_seek_step_seconds_v1';
   Timer? _messageTimer;
   int _messageGeneration = 0;
   bool _themeLongPressTriggered = false;
@@ -110,6 +119,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _smartQueueReady = false;
   final List<AudioBookmark> _smartQueueBookmarks = [];
   late final AnimationController _smartTopicMarqueeController;
+  late final AnimationController _lyricsMarqueeController;
+  double _lyricsMarqueeSpeed = 1.0;
   String? _expandedPlaylistId;
   static const String _favoritesPlaylistId = 'audio_player_favorites_v1';
   static const String _favoritesPlaylistName = 'علاقه‌مندی‌ها';
@@ -127,6 +138,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(seconds: 10),
     )..repeat();
+    _lyricsMarqueeController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 20),
+    );
+    _player.playerStateStream.listen((state) {
+      if (!mounted) return;
+      if (state.playing && !_lyricsMarqueeController.isAnimating) {
+        _lyricsMarqueeController.repeat();
+      } else if (!state.playing && _lyricsMarqueeController.isAnimating) {
+        _lyricsMarqueeController.stop(canceled: false);
+      }
+    });
     _configureAudioSession();
     MixerNotificationService.setOpenPanelHandler(() {
       if (mounted) setState(() => _showFloatingMixerPanel = true);
@@ -196,6 +219,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _crossfadePosition = savedCrossfade.clamp(0.0, 1.0).toDouble();
       final savedMasterOutput = preferences.getDouble('master_output_volume_v1') ?? 1.0;
       _masterOutputVolume = savedMasterOutput.clamp(0.0, 1.0).toDouble();
+      final savedMarqueeSpeed = preferences.getDouble('lyrics_marquee_speed_v1') ?? 1.0;
+      _lyricsMarqueeSpeed = savedMarqueeSpeed.clamp(0.1, 1.2).toDouble();
+      _lyricsMarqueeController.duration = Duration(
+        milliseconds: (20000 / _lyricsMarqueeSpeed).round(),
+      );
+      final savedSeekStep = preferences.getInt(_seekStepPreferenceKey) ?? 10;
+      _seekStepSeconds = const [10, 20, 30, 60].contains(savedSeekStep)
+          ? savedSeekStep
+          : 10;
       await _applySmartEffectiveVolume();
       for (final key in preferences.getKeys().where(
         (key) => key.startsWith('volume_ranges_v1_'),
@@ -229,102 +261,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
       }
 
-      // Re-scan the persisted SAF folders on startup. The native scanner copies
-      // each discovered audio file into app-private storage using a stable URI hash.
-      final importedBySource = <String, Map<String, String>>{};
-      for (final folder in savedFolders) {
-        final folderUri = folder['uri'];
-        if (folderUri == null || folderUri.isEmpty) continue;
-        try {
-          final imported = await _folderService.scanFolders([folderUri]);
-          for (final item in imported) {
-            final sourceUri = item['sourceUri'];
-            final localPath = item['uri'];
-            if (sourceUri == null ||
-                sourceUri.isEmpty ||
-                localPath == null ||
-                localPath.isEmpty) {
-              continue;
-            }
-            importedBySource[sourceUri] = item;
-            _trackFolderUris[localPath] = folderUri;
-          }
-        } catch (error) {
-          debugPrint('Saved folder could not be refreshed ($folderUri): $error');
-        }
-      }
-      final pathRemap = <String, String>{
-        for (final entry in importedBySource.entries)
-          entry.key: entry.value['uri']!,
-      };
-      for (final entry in pathRemap.entries) {
-        final folderUri = _trackFolderUris.remove(entry.key);
-        if (folderUri != null) _trackFolderUris[entry.value] = folderUri;
-      }
-
-      final lyrics = await _store.loadLyrics();
-      final savedBookmarks = await _store.loadBookmarks();
+      // Restore the saved library without scanning selected folders.
+      // Folder scanning is performed only after the user explicitly presses Scan.
+      final restoredLyrics = await _store.loadLyrics();
+      final restoredBookmarks = await _store.loadBookmarks();
       final savedPlaylists = await _store.loadPlaylists();
       _smartTopicMode = preferences.getString('smart_topic_mode_v1') ?? 'manual';
       _smartOrderMode = preferences.getString('smart_order_mode_v1') ?? 'sequential';
       _selectedSmartTopic = preferences.getString('smart_selected_topic_v1');
 
-      final importedByLocalPath = <String, Map<String, String>>{
-        for (final item in importedBySource.values)
-          if (item['uri'] != null) item['uri']!: item,
-      };
       final restoredTracks = saved
-          .map((track) {
-            final localPath = pathRemap[track.path] ?? track.path;
-            final imported = importedByLocalPath[localPath];
-            return AudioTrack(
-              path: localPath,
-              title: track.title,
-              folderUri: imported?['folderUri'] ?? track.folderUri,
-              relativeFolderPath:
-                  imported?['relativePath'] ?? track.relativeFolderPath,
-            );
-          })
           .where((track) =>
               track.path.startsWith('content://') || File(track.path).existsSync())
           .toList();
-      final knownPaths = restoredTracks.map((track) => track.path).toSet();
-      for (final item in importedBySource.values) {
-        final localPath = item['uri']!;
-        if (!knownPaths.add(localPath)) continue;
-        final name = item['name'] ?? 'فایل صوتی';
-        final dotIndex = name.lastIndexOf('.');
-        restoredTracks.add(AudioTrack(
-          path: localPath,
-          title: dotIndex > 0 ? name.substring(0, dotIndex) : name,
-          folderUri: item['folderUri'],
-          relativeFolderPath: item['relativePath'] ?? '',
-        ));
-      }
-
-      final restoredBookmarks = savedBookmarks.map((bookmark) {
-        final newPath = pathRemap[bookmark.audioPath];
-        if (newPath == null) return bookmark;
-        return AudioBookmark(
-          id: bookmark.id,
-          audioPath: newPath,
-          audioTitle: bookmark.audioTitle,
-          positionMs: bookmark.positionMs,
-          endPositionMs: bookmark.endPositionMs,
-          isTopicRange: bookmark.isTopicRange,
-          isFullTrack: bookmark.isFullTrack,
-          createdAt: bookmark.createdAt,
-          title: bookmark.title,
-          topic: bookmark.topic,
-        );
-      }).toList();
-      final restoredPlaylists = savedPlaylists
-          .map((playlist) => playlist.copyWith(
-                trackPaths: playlist.trackPaths
-                    .map((path) => pathRemap[path] ?? path)
-                    .toList(),
-              ))
-          .toList();
+      final restoredPlaylists = savedPlaylists.toList();
       final hadFavoritesPlaylist =
           restoredPlaylists.any((item) => item.id == _favoritesPlaylistId);
       if (!hadFavoritesPlaylist) {
@@ -334,19 +284,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           trackPaths: [],
         ));
       }
-      final restoredLyrics = <String, String>{
-        for (final entry in lyrics.entries)
-          pathRemap[entry.key] ?? entry.key: entry.value,
-      };
 
-      if (pathRemap.isNotEmpty ||
-          restoredTracks.length != saved.length ||
-          importedByLocalPath.isNotEmpty ||
-          !hadFavoritesPlaylist) {
+      if (restoredTracks.length != saved.length || !hadFavoritesPlaylist) {
         await _store.saveTracks(restoredTracks);
-        await _store.saveBookmarks(restoredBookmarks);
         await _store.savePlaylists(restoredPlaylists);
-        await _store.saveLyrics(restoredLyrics);
       }
       await preferences.setString(
         'library_track_folder_uris_v1',
@@ -1817,6 +1758,75 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _showMessage('«${track.title}» به پلی‌لیست «${playlist.name}» اضافه شد.');
   }
 
+  Future<void> _addFolderContentsToPlaylist(AudioPlaylist playlist) async {
+    try {
+      final root = await _folderService.pickFolder();
+      if (root == null || !mounted) return;
+      final selectedFolders = await _selectFoldersFromTree(root);
+      if (selectedFolders == null || selectedFolders.isEmpty || !mounted) return;
+
+      _showMessage('در حال افزودن فایل‌های پوشه به پلی‌لیست...');
+      final playlistPaths = <String>{...playlist.trackPaths};
+      final libraryPaths = <String>{..._tracks.map((track) => track.path)};
+      final addedTracks = <AudioTrack>[];
+      final addedPaths = <String>[];
+      var discovered = 0;
+
+      for (final folder in selectedFolders) {
+        final folderUri = folder['uri'];
+        if (folderUri == null || folderUri.isEmpty) continue;
+        final found = await _folderService.scanFolders([folderUri]);
+        discovered += found.length;
+        for (final item in found) {
+          final uri = item['uri'];
+          if (uri == null || uri.isEmpty || !playlistPaths.add(uri)) continue;
+          addedPaths.add(uri);
+          if (!libraryPaths.add(uri)) continue;
+          final name = item['name'] ?? 'فایل صوتی';
+          final dotIndex = name.lastIndexOf('.');
+          final title = dotIndex > 0 ? name.substring(0, dotIndex) : name;
+          _trackFolderUris[uri] = folderUri;
+          addedTracks.add(AudioTrack(
+            path: uri,
+            title: title,
+            folderUri: folderUri,
+            relativeFolderPath: item['relativePath'] ?? '',
+          ));
+        }
+      }
+
+      if (!mounted) return;
+      final playlistIndex = _playlists.indexWhere((item) => item.id == playlist.id);
+      if (playlistIndex < 0) return;
+
+      setState(() {
+        _tracks.addAll(addedTracks);
+        final latestPlaylist = _playlists[playlistIndex];
+        _playlists[playlistIndex] = latestPlaylist.copyWith(
+          trackPaths: [...latestPlaylist.trackPaths, ...addedPaths],
+        );
+        _expandedPlaylistId = playlist.id;
+      });
+
+      if (addedTracks.isNotEmpty) {
+        await _persistTracks();
+        final preferences = await SharedPreferences.getInstance();
+        await preferences.setString(
+          'library_track_folder_uris_v1',
+          jsonEncode(_trackFolderUris),
+        );
+      }
+      await _store.savePlaylists(_playlists);
+      _showMessage(
+        addedPaths.isEmpty
+            ? 'فایل صوتی جدیدی برای افزودن پیدا نشد ($discovered فایل بررسی شد).'
+            : '${addedPaths.length} فایل از پوشه‌های انتخاب‌شده به پلی‌لیست «${playlist.name}» اضافه شد.',
+      );
+    } catch (error) {
+      if (mounted) _showMessage('افزودن پوشه به پلی‌لیست ناموفق بود: $error');
+    }
+  }
+
   Future<void> _removeFromPlaylist(AudioPlaylist playlist, String path) async {
     final index = _playlists.indexWhere((item) => item.id == playlist.id);
     if (index < 0) return;
@@ -1921,6 +1931,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           ),
                         ),
                         children: [
+                          if (playlist.id != _favoritesPlaylistId)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: TextButton.icon(
+                                  onPressed: () => _addFolderContentsToPlaylist(playlist),
+                                  icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                                  label: const Text('افزودن محتوای پوشه'),
+                                ),
+                              ),
+                            ),
                           if (current != null)
                             Align(
                               alignment: Alignment.centerRight,
@@ -2005,6 +2027,103 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ? duration
             : next;
     await _player.seek(bounded);
+  }
+
+  Future<void> _showSeekStepMenu(BuildContext buttonContext) async {
+    if (!mounted || !buttonContext.mounted) return;
+    final renderObject = buttonContext.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+
+    final offset = renderObject.localToGlobal(Offset.zero);
+    final size = renderObject.size;
+    final screenSize = MediaQuery.sizeOf(buttonContext);
+    final selected = await showMenu<int>(
+      context: buttonContext,
+      position: RelativeRect.fromLTRB(
+        offset.dx,
+        offset.dy,
+        screenSize.width - offset.dx - size.width,
+        screenSize.height - offset.dy - size.height,
+      ),
+      initialValue: _seekStepSeconds,
+      items: const [
+        PopupMenuItem<int>(value: 10, child: Text('۱۰ ثانیه')),
+        PopupMenuItem<int>(value: 20, child: Text('۲۰ ثانیه')),
+        PopupMenuItem<int>(value: 30, child: Text('۳۰ ثانیه')),
+        PopupMenuItem<int>(value: 60, child: Text('۶۰ ثانیه')),
+      ],
+    );
+
+    if (selected == null || !mounted ||
+        !const [10, 20, 30, 60].contains(selected)) {
+      return;
+    }
+
+    setState(() => _seekStepSeconds = selected);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setInt(_seekStepPreferenceKey, selected);
+  }
+
+  Widget _buildSeekStepButton({
+    required bool forward,
+    required bool enabled,
+    required ColorScheme colors,
+  }) {
+    final icon = forward
+        ? Icons.fast_forward_rounded
+        : Icons.fast_rewind_rounded;
+    final tooltip =
+        '$_seekStepSeconds ثانیه ${forward ? 'جلو' : 'عقب'}؛ برای تغییر گام ۲ ثانیه نگه‌دار';
+
+    if (!enabled) {
+      return IconButton(
+        tooltip: tooltip,
+        onPressed: null,
+        icon: Icon(icon, size: 27),
+      );
+    }
+
+    return Builder(
+      builder: (buttonContext) => Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTapDown: (_) {
+              _seekHoldTimer?.cancel();
+              _seekHoldTriggered = false;
+              _seekHoldTimer = Timer(const Duration(seconds: 2), () {
+                if (!mounted || !buttonContext.mounted) return;
+                _seekHoldTriggered = true;
+                unawaited(_showSeekStepMenu(buttonContext));
+              });
+            },
+            onTapUp: (_) => _seekHoldTimer?.cancel(),
+            onTapCancel: () => _seekHoldTimer?.cancel(),
+            onTap: () {
+              _seekHoldTimer?.cancel();
+              if (_seekHoldTriggered) {
+                _seekHoldTriggered = false;
+                return;
+              }
+              unawaited(
+                _seekRelative(forward ? _seekStepSeconds : -_seekStepSeconds),
+              );
+            },
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(
+                icon,
+                size: 27,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<Duration?> _loadLibraryTrackDuration(String path) async {
@@ -2294,10 +2413,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void dispose() {
     _lyricsHoldTimer?.cancel();
     _themeHoldTimer?.cancel();
+    _seekHoldTimer?.cancel();
     _messageTimer?.cancel();
     _fullTrackBookmarkHoldTimer?.cancel();
     unawaited(MixerNotificationService.hide());
     MixerNotificationService.clearOpenPanelHandler();
+    _lyricsMarqueeController.dispose();
     _smartTopicMarqueeController.dispose();
     _tabController.dispose();
     _player.dispose();
@@ -2314,6 +2435,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             Column(
               children: [
                 _buildPlayerToolbar(colors),
+                _buildLyricsMarqueeBar(colors),
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
@@ -3124,6 +3246,135 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  Future<void> _openColorSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ColorSettingsScreen(
+          initialColors: widget.colorOverrides,
+          isDark: widget.isDark,
+          themeId: widget.themeId,
+          onColorsChanged: widget.onColorOverridesChanged,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showSettingsDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.settings_rounded),
+            SizedBox(width: 10),
+            Text('تنظیمات برنامه'),
+          ],
+        ),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.save_alt_rounded),
+                  title: const Text('تهیه نسخه پشتیبان'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _createBackup();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.settings_backup_restore_rounded),
+                  title: const Text('بازیابی نسخه پشتیبان'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _restoreBackup();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: Icon(
+                    widget.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                  ),
+                  title: Text(widget.isDark ? 'فعال‌کردن تم روز' : 'فعال‌کردن تم شب'),
+                  onTap: widget.onToggleTheme,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('انتخاب رنگ و ظاهر تم'),
+                  subtitle: Text('حالت فعلی: ${widget.isDark ? 'شب' : 'روز'}'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _showPresetThemePicker();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.color_lens_rounded),
+                  title: const Text('تنظیمات رنگ'),
+                  subtitle: const Text('شخصی‌سازی رنگ اجزای برنامه با اسلایدر'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _openColorSettings();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.play_circle_outline_rounded),
+                  title: const Text('تنظیم شروع خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _scheduleStartDialog();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.stop_circle_outlined),
+                  title: const Text('تنظیم توقف خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _scheduleStopDialog();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.event_busy_rounded),
+                  title: const Text('لغو شروع خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _cancelScheduledStart();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.timer_off_outlined),
+                  title: const Text('لغو توقف خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _cancelScheduledStop();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.multiline_chart_rounded),
+                  title: const Text('نقشه تغییرات صدا'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _openVolumeAutomation();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('بستن'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPlayerToolbar(ColorScheme colors) {
     return Material(
       color: colors.surfaceContainerHighest,
@@ -3133,86 +3384,134 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         child: SizedBox(
           height: 48,
           width: double.infinity,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: IconButton(
+              tooltip: 'تنظیمات برنامه',
+              onPressed: _showSettingsDialog,
+              icon: const Icon(Icons.settings_rounded, size: 25),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+
+  Future<void> _showLyricsMarqueeSettings() async {
+    var draftSpeed = _lyricsMarqueeSpeed;
+    final selected = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, updateDialog) => AlertDialog(
+          title: const Text('سرعت حرکت متن آهنگ'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              PopupMenuButton<String>(
-                tooltip: 'پشتیبان‌گیری و بازیابی',
-                icon: const Icon(Icons.backup_outlined, size: 24),
-                onSelected: (value) {
-                  if (value == 'backup') _createBackup();
-                  if (value == 'restore') _restoreBackup();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'backup',
-                    child: Row(
-                      children: [
-                        Icon(Icons.save_alt_rounded),
-                        SizedBox(width: 12),
-                        Text('تهیه نسخه پشتیبان'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'restore',
-                    child: Row(
-                      children: [
-                        Icon(Icons.settings_backup_restore_rounded),
-                        SizedBox(width: 12),
-                        Text('بازیابی نسخه پشتیبان'),
-                      ],
-                    ),
-                  ),
-                ],
+              Text('${draftSpeed.toStringAsFixed(1)} برابر'),
+              Slider(
+                value: draftSpeed,
+                min: 0.1,
+                max: 1.2,
+                divisions: 11,
+                label: '${draftSpeed.toStringAsFixed(1)}x',
+                onChanged: (value) => updateDialog(() => draftSpeed = value),
               ),
-              Tooltip(
-                message: 'لمس کوتاه: تغییر شب و روز • نگه‌داشتن ۳ ثانیه: انتخاب تم',
-                child: Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: _onThemeButtonDown,
-                  onPointerUp: _onThemeButtonUp,
-                  onPointerCancel: _onThemeButtonCancel,
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Center(
-                      child: Icon(
-                        widget.isDark ? Icons.light_mode : Icons.dark_mode,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'شروع و پایان خودکار',
-                icon: const Icon(Icons.schedule_rounded, size: 24),
-                onSelected: (value) {
-                  if (value == 'start') _scheduleStartDialog();
-                  if (value == 'stop') _scheduleStopDialog();
-                  if (value == 'cancel_start') _cancelScheduledStart();
-                  if (value == 'cancel_stop') _cancelScheduledStop();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'start', child: Text('تنظیم شروع خودکار')),
-                  PopupMenuItem(value: 'stop', child: Text('تنظیم توقف خودکار')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'cancel_start', child: Text('لغو شروع خودکار')),
-                  PopupMenuItem(value: 'cancel_stop', child: Text('لغو توقف خودکار')),
-                ],
-              ),
-              IconButton(
-                tooltip: 'نقشه تغییرات صدا',
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.all(4),
-                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-                onPressed: _openVolumeAutomation,
-                icon: const Icon(Icons.multiline_chart_rounded, size: 19),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [Text('آهسته'), Text('سریع')],
               ),
             ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, draftSpeed),
+              child: const Text('ذخیره'),
+            ),
+          ],
         ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _lyricsMarqueeSpeed = selected;
+      _lyricsMarqueeController.duration = Duration(
+        milliseconds: (20000 / selected).round(),
+      );
+    });
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setDouble('lyrics_marquee_speed_v1', selected);
+    if (_player.playing) _lyricsMarqueeController.repeat();
+  }
+
+  Widget _buildLyricsMarqueeBar(ColorScheme colors) {
+    final track = _currentTrack;
+    final rawLyrics = track == null ? '' : (_lyrics[track.path] ?? '').trim();
+    final marqueeText = rawLyrics.isEmpty
+        ? (track?.title ?? 'متن آهنگ در این نوار نمایش داده می‌شود')
+        : rawLyrics.replaceAll(RegExp(r'\s*\n+\s*'), '     •     ');
+    return Container(
+      height: 42,
+      color: colors.surfaceContainerLow,
+      padding: const EdgeInsetsDirectional.only(start: 10, end: 4),
+      child: Row(
+        children: [
+          Icon(Icons.lyrics_rounded, size: 18, color: colors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ClipRect(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w500,
+                  );
+                  final painter = TextPainter(
+                    text: TextSpan(text: marqueeText, style: textStyle),
+                    textDirection: TextDirection.rtl,
+                    maxLines: 1,
+                  )..layout();
+                  final textWidth = painter.width;
+                  final travel = constraints.maxWidth + textWidth + 24;
+                  return AnimatedBuilder(
+                    animation: _lyricsMarqueeController,
+                    builder: (context, child) => Transform.translate(
+                      offset: Offset(
+                        -textWidth - 24 +
+                            (_lyricsMarqueeController.value * travel),
+                        0,
+                      ),
+                      child: child,
+                    ),
+                    child: SizedBox(
+                      width: textWidth + 24,
+                      child: Text(
+                        marqueeText,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
+                        textDirection: TextDirection.rtl,
+                        style: textStyle,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'تنظیم سرعت حرکت متن',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
+            onPressed: _showLyricsMarqueeSettings,
+            icon: const Icon(Icons.settings_rounded, size: 18),
+          ),
+        ],
       ),
     );
   }
@@ -3697,10 +3996,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     ),
                   ),
                   const SizedBox(height: 7),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
+                  IconButtonTheme(
+                    data: IconButtonThemeData(
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(32, 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        iconSize: 20,
+                      ),
+                    ),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      mainAxisSize: MainAxisSize.max,
                       children: [
                       IconButton(
                         tooltip: 'ثبت نشانک در زمان فعلی',
@@ -3823,7 +4131,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           );
                         },
                         child: Padding(
-                          padding: const EdgeInsets.all(8),
+                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
                           child: Text(
                             '${_speed.toStringAsFixed(2)}x',
                             style: TextStyle(
@@ -4018,10 +4326,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     color: _shuffle ? colors.primary : colors.onSurfaceVariant,
                     icon: const Icon(Icons.shuffle, size: 27),
                   ),
-                  IconButton(
-                    tooltip: '۱۵ ثانیه عقب',
-                    onPressed: track == null ? null : () => _seekRelative(-15),
-                    icon: const Icon(Icons.replay_10, size: 27),
+                  _buildSeekStepButton(
+                    forward: false,
+                    enabled: track != null,
+                    colors: colors,
                   ),
                   IconButton(
                     tooltip: 'قبلی',
@@ -4073,10 +4381,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     onPressed: track == null ? null : _player.seekToNext,
                     icon: const Icon(Icons.skip_next_rounded, size: 32),
                   ),
-                  IconButton(
-                    tooltip: '۱۵ ثانیه جلو',
-                    onPressed: track == null ? null : () => _seekRelative(15),
-                    icon: const Icon(Icons.forward_10, size: 27),
+                  _buildSeekStepButton(
+                    forward: true,
+                    enabled: track != null,
+                    colors: colors,
                   ),
                   IconButton(
                     tooltip: 'حالت تکرار',

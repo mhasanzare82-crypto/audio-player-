@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [feature/folder-recursive-scan, feature/random-jump-selected-folder, main, ui/compact-bottom-navigation, feature/player-toolbar-utilities, feature/library-content-list, feature/floating-audio-mixer-controls, fix/full-track-bookmarks-smart-player, feature/consolidated-library-mixer-bookmarks, feature/persistent-library-smart-toolbar]
+    branches: [feature/folder-recursive-scan, feature/random-jump-selected-folder, main, ui/compact-bottom-navigation, feature/player-toolbar-utilities, feature/library-content-list, feature/floating-audio-mixer-controls, fix/full-track-bookmarks-smart-player, feature/consolidated-library-mixer-bookmarks, feature/persistent-library-smart-toolbar, feature/settings-toolbar-menu, feature/custom-color-settings, feature/seek-step-selection, feature/compact-player-action-row, feature/manual-only-folder-scan, feature/lyrics-marquee-toolbar, feature/lyrics-marquee-left-speed-range, feature/playlist-add-folder]
   workflow_dispatch:
 
 permissions:
@@ -47,3 +47,5 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild after playlist duplicate-handling refinement.
