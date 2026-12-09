@@ -3124,6 +3124,112 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  Future<void> _showSettingsDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.settings_rounded),
+            SizedBox(width: 10),
+            Text('تنظیمات برنامه'),
+          ],
+        ),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.save_alt_rounded),
+                  title: const Text('تهیه نسخه پشتیبان'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _createBackup();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.settings_backup_restore_rounded),
+                  title: const Text('بازیابی نسخه پشتیبان'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _restoreBackup();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: Icon(
+                    widget.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                  ),
+                  title: Text(widget.isDark ? 'فعال‌کردن تم روز' : 'فعال‌کردن تم شب'),
+                  onTap: widget.onToggleTheme,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('انتخاب رنگ و ظاهر تم'),
+                  subtitle: Text('حالت فعلی: ${widget.isDark ? 'شب' : 'روز'}'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _showPresetThemePicker();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.play_circle_outline_rounded),
+                  title: const Text('تنظیم شروع خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _scheduleStartDialog();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.stop_circle_outlined),
+                  title: const Text('تنظیم توقف خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _scheduleStopDialog();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.event_busy_rounded),
+                  title: const Text('لغو شروع خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _cancelScheduledStart();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.timer_off_outlined),
+                  title: const Text('لغو توقف خودکار'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _cancelScheduledStop();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.multiline_chart_rounded),
+                  title: const Text('نقشه تغییرات صدا'),
+                  onTap: () {
+                    Navigator.pop(dialogContext);
+                    _openVolumeAutomation();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('بستن'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPlayerToolbar(ColorScheme colors) {
     return Material(
       color: colors.surfaceContainerHighest,
@@ -3133,84 +3239,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         child: SizedBox(
           height: 48,
           width: double.infinity,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              PopupMenuButton<String>(
-                tooltip: 'پشتیبان‌گیری و بازیابی',
-                icon: const Icon(Icons.backup_outlined, size: 24),
-                onSelected: (value) {
-                  if (value == 'backup') _createBackup();
-                  if (value == 'restore') _restoreBackup();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'backup',
-                    child: Row(
-                      children: [
-                        Icon(Icons.save_alt_rounded),
-                        SizedBox(width: 12),
-                        Text('تهیه نسخه پشتیبان'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'restore',
-                    child: Row(
-                      children: [
-                        Icon(Icons.settings_backup_restore_rounded),
-                        SizedBox(width: 12),
-                        Text('بازیابی نسخه پشتیبان'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              Tooltip(
-                message: 'لمس کوتاه: تغییر شب و روز • نگه‌داشتن ۳ ثانیه: انتخاب تم',
-                child: Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: _onThemeButtonDown,
-                  onPointerUp: _onThemeButtonUp,
-                  onPointerCancel: _onThemeButtonCancel,
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Center(
-                      child: Icon(
-                        widget.isDark ? Icons.light_mode : Icons.dark_mode,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'شروع و پایان خودکار',
-                icon: const Icon(Icons.schedule_rounded, size: 24),
-                onSelected: (value) {
-                  if (value == 'start') _scheduleStartDialog();
-                  if (value == 'stop') _scheduleStopDialog();
-                  if (value == 'cancel_start') _cancelScheduledStart();
-                  if (value == 'cancel_stop') _cancelScheduledStop();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'start', child: Text('تنظیم شروع خودکار')),
-                  PopupMenuItem(value: 'stop', child: Text('تنظیم توقف خودکار')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'cancel_start', child: Text('لغو شروع خودکار')),
-                  PopupMenuItem(value: 'cancel_stop', child: Text('لغو توقف خودکار')),
-                ],
-              ),
-              IconButton(
-                tooltip: 'نقشه تغییرات صدا',
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.all(4),
-                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-                onPressed: _openVolumeAutomation,
-                icon: const Icon(Icons.multiline_chart_rounded, size: 19),
-              ),
-            ],
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: IconButton(
+              tooltip: 'تنظیمات برنامه',
+              onPressed: _showSettingsDialog,
+              icon: const Icon(Icons.settings_rounded, size: 25),
+            ),
           ),
         ),
       ),
