@@ -220,7 +220,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final savedMasterOutput = preferences.getDouble('master_output_volume_v1') ?? 1.0;
       _masterOutputVolume = savedMasterOutput.clamp(0.0, 1.0).toDouble();
       final savedMarqueeSpeed = preferences.getDouble('lyrics_marquee_speed_v1') ?? 1.0;
-      _lyricsMarqueeSpeed = savedMarqueeSpeed.clamp(0.5, 3.0).toDouble();
+      _lyricsMarqueeSpeed = savedMarqueeSpeed.clamp(0.1, 1.2).toDouble();
       _lyricsMarqueeController.duration = Duration(
         milliseconds: (20000 / _lyricsMarqueeSpeed).round(),
       );
@@ -3330,9 +3330,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               Text('${draftSpeed.toStringAsFixed(1)} برابر'),
               Slider(
                 value: draftSpeed,
-                min: 0.5,
-                max: 3.0,
-                divisions: 10,
+                min: 0.1,
+                max: 1.2,
+                divisions: 11,
                 label: '${draftSpeed.toStringAsFixed(1)}x',
                 onChanged: (value) => updateDialog(() => draftSpeed = value),
               ),
@@ -3400,7 +3400,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     animation: _lyricsMarqueeController,
                     builder: (context, child) => Transform.translate(
                       offset: Offset(
-                        constraints.maxWidth -
+                        -textWidth - 24 +
                             (_lyricsMarqueeController.value * travel),
                         0,
                       ),
