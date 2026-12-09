@@ -151,7 +151,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
     });
     _configureAudioSession();
-    MainPlayerNotificationService.configure(_handleMainPlayerNotificationAction);
+    MainPlayerNotificationService.configure(_handleMainPlayerNotificationAction, _setPlayerVolume);
     unawaited(MainPlayerNotificationService.show());
 
     _player.positionStream.listen((position) {
@@ -245,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
       }
       if (mounted) setState(() => _volume = savedVolume);
+      await MainPlayerNotificationService.syncVolume(savedVolume);
       await _applyEffectiveVolume();
       final saved = await _store.loadTracks();
       final savedFolders = await _store.loadFolders();
@@ -987,6 +988,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _lastAppliedVolume = null;
     await _applyEffectiveVolume();
     await _store.saveVolume(normalized);
+    await MainPlayerNotificationService.syncVolume(normalized);
   }
 
   Future<void> _openVolumeAutomation() async {

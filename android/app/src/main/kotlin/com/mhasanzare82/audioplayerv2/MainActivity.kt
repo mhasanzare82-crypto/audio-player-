@@ -17,6 +17,7 @@ import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.security.MessageDigest
+import kotlin.math.roundToInt
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -36,6 +37,14 @@ class MainActivity : FlutterActivity() {
     private val playerNotificationChannelId = "main_player_controls"
     private val notificationPermissionRequest = 7403
     private var stopReceiverRegistered = false
+    private var notificationVolumeReceiverRegistered = false
+    private val notificationVolumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val value = intent.getIntExtra(NotificationVolumeActivity.EXTRA_VOLUME_PERCENT, 100)
+                .coerceIn(0, 100) / 100.0
+            playerNotificationChannel?.invokeMethod("volumeChanged", value)
+        }
+    }
     private val scheduledStopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             scheduleChannel?.invokeMethod("scheduledStopFired", null)
@@ -100,6 +109,12 @@ class MainActivity : FlutterActivity() {
                         .cancel(playerNotificationId)
                     result.success(true)
                 }
+                "setVolume" -> {
+                    val value = (call.arguments as? Number)?.toFloat()?.coerceIn(0f, 1f) ?: 1f
+                    getSharedPreferences("main_player_notification", Context.MODE_PRIVATE)
+                        .edit().putInt("volume_percent", (value * 100).roundToInt()).apply()
+                    result.success(true)
+                }
                 "closeApp" -> { finishAndRemoveTask(); result.success(true) }
                 else -> result.notImplemented()
             }
@@ -134,6 +149,16 @@ class MainActivity : FlutterActivity() {
             } catch (error: Exception) {
                 result.error("SCHEDULE_FAILED", error.message, null)
             }
+        }
+        if (!notificationVolumeReceiverRegistered) {
+            val volumeFilter = IntentFilter(NotificationVolumeActivity.ACTION_VOLUME_CHANGED)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(notificationVolumeReceiver, volumeFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(notificationVolumeReceiver, volumeFilter)
+            }
+            notificationVolumeReceiverRegistered = true
         }
         if (!stopReceiverRegistered) {
             val filter = IntentFilter(PlaybackAlarmReceiver.ACTION_STOP_FIRED)
@@ -236,6 +261,11 @@ class MainActivity : FlutterActivity() {
             val intent = Intent(this, MainPlayerNotificationDismissReceiver::class.java)
             return PendingIntent.getBroadcast(this, 7409, intent, pendingFlags)
         }
+        fun volumeIntent(): PendingIntent {
+            val intent = Intent(this, NotificationVolumeActivity::class.java)
+            return PendingIntent.getActivity(this, 7408, intent, pendingFlags)
+        }
+
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, playerNotificationChannelId)
         } else {
@@ -253,7 +283,7 @@ class MainActivity : FlutterActivity() {
             .addAction(R.drawable.ic_notification_play, "پخش", actionIntent("PLAY", 7405))
             .addAction(R.drawable.ic_notification_pause, "مکث", actionIntent("PAUSE", 7406))
             .addAction(R.drawable.ic_notification_next, "بعدی", actionIntent("NEXT", 7407))
-            .addAction(R.drawable.ic_notification_volume, "تنظیم صدا", actionIntent("VOLUME", 7408))
+            .addAction(R.drawable.ic_notification_volume, "تنظیم صدا", volumeIntent())
             .addAction(R.drawable.ic_notification_close, "بستن اعلان", dismissIntent())
             .setStyle(
                 Notification.MediaStyle()
@@ -293,6 +323,10 @@ class MainActivity : FlutterActivity() {
         if (stopReceiverRegistered) {
             unregisterReceiver(scheduledStopReceiver)
             stopReceiverRegistered = false
+        }
+        if (notificationVolumeReceiverRegistered) {
+            unregisterReceiver(notificationVolumeReceiver)
+            notificationVolumeReceiverRegistered = false
         }
         super.onDestroy()
     }
