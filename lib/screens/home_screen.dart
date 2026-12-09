@@ -335,6 +335,142 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
+  String _backupTrackFileName(String path) {
+    final normalized = path.replaceAll('\\\\', '/');
+    return normalized.split('/').last.trim().toLowerCase();
+  }
+
+  String _normalizeBackupTrackTitle(String title) =>
+      title.trim().toLowerCase().replaceAll(RegExp(r'\\s+'), ' ');
+
+  Map<String, String> _matchBackupTrackPaths(List<dynamic> backupTracks) {
+    final available = _tracks
+        .where((track) =>
+            track.path.startsWith('content://') || File(track.path).existsSync())
+        .toList();
+    final mapping = <String, String>{};
+
+    for (final item in backupTracks) {
+      if (item is! Map) continue;
+      final oldPath = item['path']?.toString();
+      if (oldPath == null || oldPath.isEmpty) continue;
+
+      final exact = available.where((track) => track.path == oldPath).toList();
+      if (exact.length == 1) {
+        mapping[oldPath] = exact.single.path;
+        continue;
+      }
+
+      // A renamed/moved file is matched only when its filename is unique
+      // in the current library. Ambiguous names are deliberately left alone.
+      final oldName = _backupTrackFileName(oldPath);
+      final byName = available
+          .where((track) => _backupTrackFileName(track.path) == oldName)
+          .toList();
+      if (byName.length == 1) {
+        mapping[oldPath] = byName.single.path;
+        continue;
+      }
+
+      // Fall back to a unique title match only; never guess between duplicates.
+      final oldTitle = _normalizeBackupTrackTitle(
+        item['title']?.toString() ?? '',
+      );
+      if (oldTitle.isEmpty) continue;
+      final byTitle = available
+          .where((track) =>
+              _normalizeBackupTrackTitle(track.title) == oldTitle)
+          .toList();
+      if (byTitle.length == 1) {
+        mapping[oldPath] = byTitle.single.path;
+      }
+    }
+    return mapping;
+  }
+
+  String _remapBackupPath(String path, Map<String, String> mapping) =>
+      mapping[path] ?? path;
+
+  String _remapBackupReferences(
+    String source,
+    Map<String, String> pathMapping,
+  ) {
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['format'] != 'audio_player_backup' ||
+        decoded['version'] != 1) {
+      throw const FormatException('ساختار یا نسخه فایل پشتیبان معتبر نیست.');
+    }
+
+    final tracks = decoded['tracks'];
+    final lyrics = decoded['lyrics'];
+    final bookmarks = decoded['bookmarks'];
+    final playlists = decoded['playlists'];
+    if (tracks is! List ||
+        lyrics is! Map ||
+        bookmarks is! List ||
+        playlists is! List) {
+      throw const FormatException('بخشی از اطلاعات فایل پشتیبان ناقص است.');
+    }
+
+    final remappedTracks = tracks.map((item) {
+      if (item is! Map) {
+        throw const FormatException('اطلاعات فایل‌های صوتی معتبر نیست.');
+      }
+      final track = Map<String, dynamic>.from(item);
+      final oldPath = track['path']?.toString() ?? '';
+      track['path'] = _remapBackupPath(oldPath, pathMapping);
+      return track;
+    }).toList();
+
+    final remappedLyrics = <String, String>{};
+    for (final entry in lyrics.entries) {
+      if (entry.key is! String || entry.value is! String) {
+        throw const FormatException('اطلاعات متن آهنگ‌ها معتبر نیست.');
+      }
+      final newPath = _remapBackupPath(entry.key as String, pathMapping);
+      remappedLyrics[newPath] = entry.value as String;
+    }
+
+    final remappedBookmarks = bookmarks.map((item) {
+      if (item is! Map) {
+        throw const FormatException('اطلاعات نشانک‌ها معتبر نیست.');
+      }
+      final bookmark = Map<String, dynamic>.from(item);
+      final oldPath = bookmark['audioPath']?.toString() ?? '';
+      bookmark['audioPath'] = _remapBackupPath(oldPath, pathMapping);
+      final matchedTrack = _tracks.where((track) => track.path == bookmark['audioPath']);
+      if (matchedTrack.length == 1) {
+        bookmark['audioTitle'] = matchedTrack.single.title;
+      }
+      return bookmark;
+    }).toList();
+
+    final remappedPlaylists = playlists.map((item) {
+      if (item is! Map) {
+        throw const FormatException('اطلاعات پلی‌لیست‌ها معتبر نیست.');
+      }
+      final playlist = Map<String, dynamic>.from(item);
+      final paths = playlist['trackPaths'];
+      if (paths is! List) {
+        throw const FormatException('فهرست آهنگ‌های پلی‌لیست معتبر نیست.');
+      }
+      playlist['trackPaths'] = paths
+          .whereType<String>()
+          .map((path) => _remapBackupPath(path, pathMapping))
+          .toList();
+      return playlist;
+    }).toList();
+
+    return jsonEncode({
+      ...decoded,
+      'tracks': remappedTracks,
+      'lyrics': remappedLyrics,
+      'bookmarks': remappedBookmarks,
+      'playlists': remappedPlaylists,
+    });
+  }
+
   Future<void> _restoreBackup() async {
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -372,7 +508,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       );
       if (confirmed != true || !mounted) return;
 
-      await _store.restoreBackupJson(contents);
+      final backupData = jsonDecode(contents);
+      if (backupData is! Map<String, dynamic> ||
+          backupData['tracks'] is! List) {
+        throw const FormatException('فهرست فایل‌های صوتی در نسخه پشتیبان معتبر نیست.');
+      }
+      final pathMapping = _matchBackupTrackPaths(
+        backupData['tracks'] as List<dynamic>,
+      );
+      final remappedContents = _remapBackupReferences(contents, pathMapping);
+
+      await _store.restoreBackupJson(remappedContents);
       final savedTracks = await _store.loadTracks();
       final availableTracks = savedTracks
           .where((track) =>
