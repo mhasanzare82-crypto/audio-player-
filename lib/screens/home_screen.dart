@@ -336,7 +336,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   String _backupTrackFileName(String path) {
-    final normalized = path.replaceAll('\\\\', '/');
+    final normalized = path.replaceAll('\\', '/');
     return normalized.split('/').last.trim().toLowerCase();
   }
 
@@ -492,7 +492,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         builder: (dialogContext) => AlertDialog(
           title: const Text('بازیابی نسخه پشتیبان'),
           content: const Text(
-            'اطلاعات فعلی متن‌ها، نشانک‌ها و پلی‌لیست‌ها با اطلاعات داخل فایل جایگزین می‌شوند. این عملیات قابل بازگشت نیست. فایل‌های صوتی داخل نسخه پشتیبان نیستند.',
+            'اطلاعات نشانک‌ها، پلی‌لیست‌ها و متن‌ها از نسخه پشتیبان بازیابی می‌شوند. برنامه فایل‌های صوتی موجود را با مسیر دقیق و در صورت تغییر مسیر، فقط با نام یکتای فایل یا عنوان یکتا تطبیق می‌دهد. موارد مبهم به فایل دیگری متصل نمی‌شوند. فایل‌های صوتی داخل نسخه پشتیبان نیستند.',
           ),
           actions: [
             TextButton(
