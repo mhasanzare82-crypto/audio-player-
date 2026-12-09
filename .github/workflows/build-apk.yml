@@ -48,4 +48,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Build main player notification controls release.
+# Build complete audio library backup and restore release.
