@@ -1758,6 +1758,76 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _showMessage('«${track.title}» به پلی‌لیست «${playlist.name}» اضافه شد.');
   }
 
+  Future<void> _addFolderContentsToPlaylist(AudioPlaylist playlist) async {
+    try {
+      final root = await _folderService.pickFolder();
+      if (root == null || !mounted) return;
+      final selectedFolders = await _selectFoldersFromTree(root);
+      if (selectedFolders == null || selectedFolders.isEmpty || !mounted) return;
+
+      _showMessage('در حال افزودن فایل‌های پوشه به پلی‌لیست...');
+      final existingPaths = <String>{
+        ..._tracks.map((track) => track.path),
+        ...playlist.trackPaths,
+      };
+      final addedTracks = <AudioTrack>[];
+      final addedPaths = <String>[];
+      var discovered = 0;
+
+      for (final folder in selectedFolders) {
+        final folderUri = folder['uri'];
+        if (folderUri == null || folderUri.isEmpty) continue;
+        final found = await _folderService.scanFolders([folderUri]);
+        discovered += found.length;
+        for (final item in found) {
+          final uri = item['uri'];
+          if (uri == null || uri.isEmpty || !existingPaths.add(uri)) continue;
+          final name = item['name'] ?? 'فایل صوتی';
+          final dotIndex = name.lastIndexOf('.');
+          final title = dotIndex > 0 ? name.substring(0, dotIndex) : name;
+          _trackFolderUris[uri] = folderUri;
+          addedTracks.add(AudioTrack(
+            path: uri,
+            title: title,
+            folderUri: folderUri,
+            relativeFolderPath: item['relativePath'] ?? '',
+          ));
+          addedPaths.add(uri);
+        }
+      }
+
+      if (!mounted) return;
+      final playlistIndex = _playlists.indexWhere((item) => item.id == playlist.id);
+      if (playlistIndex < 0) return;
+
+      setState(() {
+        _tracks.addAll(addedTracks);
+        final latestPlaylist = _playlists[playlistIndex];
+        _playlists[playlistIndex] = latestPlaylist.copyWith(
+          trackPaths: [...latestPlaylist.trackPaths, ...addedPaths],
+        );
+        _expandedPlaylistId = playlist.id;
+      });
+
+      if (addedTracks.isNotEmpty) {
+        await _persistTracks();
+        final preferences = await SharedPreferences.getInstance();
+        await preferences.setString(
+          'library_track_folder_uris_v1',
+          jsonEncode(_trackFolderUris),
+        );
+      }
+      await _store.savePlaylists(_playlists);
+      _showMessage(
+        addedPaths.isEmpty
+            ? 'فایل صوتی جدیدی برای افزودن پیدا نشد ($discovered فایل بررسی شد).'
+            : '${addedPaths.length} فایل از پوشه‌های انتخاب‌شده به پلی‌لیست «${playlist.name}» اضافه شد.',
+      );
+    } catch (error) {
+      if (mounted) _showMessage('افزودن پوشه به پلی‌لیست ناموفق بود: $error');
+    }
+  }
+
   Future<void> _removeFromPlaylist(AudioPlaylist playlist, String path) async {
     final index = _playlists.indexWhere((item) => item.id == playlist.id);
     if (index < 0) return;
@@ -1862,6 +1932,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           ),
                         ),
                         children: [
+                          if (playlist.id != _favoritesPlaylistId)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: TextButton.icon(
+                                  onPressed: () => _addFolderContentsToPlaylist(playlist),
+                                  icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                                  label: const Text('افزودن محتوای پوشه'),
+                                ),
+                              ),
+                            ),
                           if (current != null)
                             Align(
                               alignment: Alignment.centerRight,
