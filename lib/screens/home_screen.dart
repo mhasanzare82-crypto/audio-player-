@@ -3372,7 +3372,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final rawLyrics = track == null ? '' : (_lyrics[track.path] ?? '').trim();
     final marqueeText = rawLyrics.isEmpty
         ? (track?.title ?? 'متن آهنگ در این نوار نمایش داده می‌شود')
-        : rawLyrics.replaceAll(RegExp(r'\\s*\\n+\\s*'), '     •     ');
+        : rawLyrics.replaceAll(RegExp(r'\s*\n+\s*'), '     •     ');
     return Container(
       height: 42,
       color: colors.surfaceContainerLow,
@@ -3391,7 +3391,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   );
                   final painter = TextPainter(
                     text: TextSpan(text: marqueeText, style: textStyle),
-                    textDirection: TextDirection.ltr,
+                    textDirection: TextDirection.rtl,
                     maxLines: 1,
                   )..layout();
                   final textWidth = painter.width;
@@ -3413,7 +3413,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.visible,
-                        textDirection: TextDirection.ltr,
+                        textDirection: TextDirection.rtl,
                         style: textStyle,
                       ),
                     ),
