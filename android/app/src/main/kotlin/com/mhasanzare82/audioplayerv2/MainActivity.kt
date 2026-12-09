@@ -232,6 +232,10 @@ class MainActivity : FlutterActivity() {
             }
             return PendingIntent.getActivity(this, requestCode, intent, pendingFlags)
         }
+        fun dismissIntent(): PendingIntent {
+            val intent = Intent(this, MainPlayerNotificationDismissReceiver::class.java)
+            return PendingIntent.getBroadcast(this, 7409, intent, pendingFlags)
+        }
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, playerNotificationChannelId)
         } else {
@@ -245,12 +249,16 @@ class MainActivity : FlutterActivity() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(android.R.drawable.ic_media_previous, "قبلی", actionIntent("PREVIOUS", 7404))
-            .addAction(android.R.drawable.ic_media_play, "پخش", actionIntent("PLAY", 7405))
-            .addAction(android.R.drawable.ic_media_pause, "مکث", actionIntent("PAUSE", 7406))
-            .addAction(android.R.drawable.ic_media_next, "بعدی", actionIntent("NEXT", 7407))
-            .addAction(android.R.drawable.ic_media_pause, "توقف", actionIntent("STOP", 7408))
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "بستن برنامه", actionIntent("CLOSE", 7409))
+            .addAction(R.drawable.ic_notification_previous, "قبلی", actionIntent("PREVIOUS", 7404))
+            .addAction(R.drawable.ic_notification_play, "پخش", actionIntent("PLAY", 7405))
+            .addAction(R.drawable.ic_notification_pause, "مکث", actionIntent("PAUSE", 7406))
+            .addAction(R.drawable.ic_notification_next, "بعدی", actionIntent("NEXT", 7407))
+            .addAction(R.drawable.ic_notification_volume, "تنظیم صدا", actionIntent("VOLUME", 7408))
+            .addAction(R.drawable.ic_notification_close, "بستن اعلان", dismissIntent())
+            .setStyle(
+                Notification.MediaStyle()
+                    .setShowActionsInCompactView(0, 1, 3)
+            )
             .build()
         manager.notify(playerNotificationId, notification)
     }

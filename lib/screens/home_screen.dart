@@ -949,11 +949,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           _mainPausedByCrossfade = false;
           await _player.stop();
           break;
+        case 'volume':
+          await _showVolumeSettings();
+          break;
         case 'close':
-          _mainPausedByCrossfade = false;
-          await _player.stop();
           await MainPlayerNotificationService.hide();
-          await MainPlayerNotificationService.closeApp();
           break;
       }
     } catch (error) {
