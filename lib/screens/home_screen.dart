@@ -341,7 +341,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   String _normalizeBackupTrackTitle(String title) =>
-      title.trim().toLowerCase().replaceAll(RegExp(r'\\s+'), ' ');
+      title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
   Map<String, String> _matchBackupTrackPaths(List<dynamic> backupTracks) {
     final available = _tracks
