@@ -61,7 +61,7 @@ class _AudioPlayerAppState extends State<AudioPlayerApp> {
   }
 
   Future<void> _selectTheme(String themeId) async {
-    if (!_themeSeeds.containsKey(themeId)) return;
+    if (!AppColorPalette.themeSeeds.containsKey(themeId)) return;
     setState(() => _selectedTheme = themeId);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('selected_theme_v1', themeId);
