@@ -17,6 +17,10 @@ class AppColorPalette {
     (id: 'primary', title: 'رنگ اصلی', group: 'رنگ‌های اصلی'),
     (id: 'secondary', title: 'رنگ فرعی', group: 'رنگ‌های اصلی'),
     (id: 'tertiary', title: 'رنگ سوم', group: 'رنگ‌های اصلی'),
+    (id: 'onPrimary', title: 'متن و آیکون روی رنگ اصلی', group: 'متن روی رنگ‌ها'),
+    (id: 'onSecondary', title: 'متن و آیکون روی رنگ فرعی', group: 'متن روی رنگ‌ها'),
+    (id: 'onTertiary', title: 'متن و آیکون روی رنگ سوم', group: 'متن روی رنگ‌ها'),
+    (id: 'onError', title: 'متن و آیکون روی خطا', group: 'متن روی رنگ‌ها'),
     (id: 'background', title: 'پس‌زمینه برنامه', group: 'سطوح و پس‌زمینه'),
     (id: 'appBar', title: 'نوار بالای برنامه', group: 'سطوح و پس‌زمینه'),
     (id: 'surface', title: 'سطح پنجره‌ها و منوها', group: 'سطوح و پس‌زمینه'),
@@ -39,6 +43,10 @@ class AppColorPalette {
       'primary': scheme.primary.toARGB32(),
       'secondary': scheme.secondary.toARGB32(),
       'tertiary': scheme.tertiary.toARGB32(),
+      'onPrimary': scheme.onPrimary.toARGB32(),
+      'onSecondary': scheme.onSecondary.toARGB32(),
+      'onTertiary': scheme.onTertiary.toARGB32(),
+      'onError': scheme.onError.toARGB32(),
       'background': (isDark
               ? Color.alphaBlend(
                   const Color(0xFF101820).withValues(alpha: 0.88),
